@@ -23,8 +23,8 @@ DOWNLOADS = {
     "libdeep_filter_ladspa.so": "https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/libdeep_filter_ladspa-0.5.6-x86_64-unknown-linux-gnu.so",
 }
 PADRAO = {"velocidade": 1.0, "regiao": 0.25, "limiar": 200, "remover_voz": False,
-          "atraso_ms": 20, "voz_padrao": "M1", "vozes": {}, "reconhecer_voz": True, "limiar_voz": 0.5}
-REINICIA = {"remover_voz", "atraso_ms", "reconhecer_voz"}  # o resto o worker relê sozinho
+          "atraso_ms": 20, "voz_padrao": "M1", "vozes": {}, "reconhecer_voz": True, "limiar_voz": 0.5, "nucleos": 2}
+REINICIA = {"remover_voz", "atraso_ms", "reconhecer_voz", "nucleos"}  # o resto o worker relê sozinho
 PROGRAMAS = ["gst-launch-1.0", "pw-play", "pw-dump", "wpctl", "pipewire"]
 
 

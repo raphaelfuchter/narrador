@@ -2,6 +2,7 @@
 """Processo do SubVoice: lê a legenda (OCR), escolhe a voz do personagem e fala em pt-BR.
 Roda no venv do plugin; conversa com o main.py por linhas JSON no stdout."""
 import argparse
+import logging
 import difflib
 import json
 import os
@@ -20,7 +21,7 @@ from collections import deque
 AQUI = os.path.dirname(os.path.abspath(__file__))
 VOZES = json.load(open(os.path.join(AQUI, "vozes.json"), encoding="utf-8"))
 LARGURA, ALTURA = 1280, 720
-THREADS = 2  # núcleos para OCR/voz; o resto fica para o jogo
+THREADS = 2  # núcleos para a voz (config "nucleos"); o resto fica para o jogo
 FALANTE = re.compile(r"^([A-Za-zÀ-ÿ][\wÀ-ÿ.'-]*(?: [\wÀ-ÿ.'-]+){0,2}):\s*(.+)$")
 
 
@@ -154,7 +155,17 @@ def id_do_no(nome):
 def conf_removedor(ladspa, saida_real, atraso):
     """Saída virtual 'SubVoice (jogo)': som do jogo menos a fala detectada pelo DeepFilterNet.
     Grafo mono (o filter-chain duplica por canal): copy → atraso → mixer(+1) e copy → DFN → mixer(-1)."""
-    return f"""context.modules = [{{ name = libpipewire-module-filter-chain args = {{
+    # pipewire -c roda um processo novo: precisa dos módulos básicos (protocolo, nós), não só o filtro
+    return f"""context.spa-libs = {{
+  audio.convert.* = audioconvert/libspa-audioconvert
+  support.*       = support/libspa-support
+}}
+context.modules = [
+  {{ name = libpipewire-module-rt args = {{ nice.level = -11 }} flags = [ ifexists nofail ] }}
+  {{ name = libpipewire-module-protocol-native }}
+  {{ name = libpipewire-module-client-node }}
+  {{ name = libpipewire-module-adapter }}
+  {{ name = libpipewire-module-filter-chain args = {{
   node.description = "SubVoice (jogo)"
   filter.graph = {{
     nodes = [
@@ -257,11 +268,12 @@ class Reconhecedor:
 
 
 def frases(texto):
-    """Quebra em frases (mín. ~25 letras cada, p/ não picotar demais)."""
+    """Quebra em frases e vírgulas (mín. ~15 letras cada, p/ não picotar demais): o 1º pedaço
+    fica pronto rápido e os outros são gerados enquanto ele toca."""
     partes, atual = [], ""
-    for p in re.split(r"(?<=[.!?…])\s+", texto.strip()):
+    for p in re.split(r"(?<=[.!?…,;:])\s+", texto.strip()):
         atual = f"{atual} {p}".strip()
-        if len(atual) >= 25:
+        if len(atual) >= 15:
             partes.append(atual)
             atual = ""
     if atual:
@@ -270,11 +282,11 @@ def frases(texto):
 
 
 class Voz:
-    def __init__(self, modelos, saida):
+    def __init__(self, modelos, saida, nucleos=THREADS):
         import onnxruntime as ort  # pesado: só carrega no processo de verdade
         from kokoro_onnx import Kokoro
         opcoes = ort.SessionOptions()
-        opcoes.intra_op_num_threads, opcoes.inter_op_num_threads = THREADS, 1  # sobra CPU p/ o jogo
+        opcoes.intra_op_num_threads, opcoes.inter_op_num_threads = nucleos, 1  # sobra CPU p/ o jogo
         sessao = ort.InferenceSession(os.path.join(modelos, "kokoro-v1.0.int8.onnx"), opcoes,
                                       providers=["CPUExecutionProvider"])
         self.k = Kokoro.from_session(sessao, os.path.join(modelos, "voices-v1.0.bin"))
@@ -381,6 +393,7 @@ def main():
     a = ap.parse_args()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # garante o finally (devolve o áudio)
     os.nice(10)  # o jogo sempre tem prioridade de CPU sobre o SubVoice
+    logging.getLogger("kokoro_onnx").setLevel(logging.WARNING)  # DEBUG a cada fala lota o log
     config = Config(a.config)
     perfil = json.load(open(a.perfil, encoding="utf-8")) if os.path.exists(a.perfil) else {}
 
@@ -396,7 +409,7 @@ def main():
         if c.get("remover_voz"):
             removedor = Removedor(os.path.join(a.modelos, "libdeep_filter_ladspa.so"),
                                   c.get("atraso_ms", 20) / 1000)
-        voz = Voz(a.modelos, removedor.saida_real if removedor else None)
+        voz = Voz(a.modelos, removedor.saida_real if removedor else None, int(c.get("nucleos", THREADS)))
         escuta = reconhecedor = None
         if c.get("reconhecer_voz", True) and a.falantes:
             reconhecedor = Reconhecedor(os.path.join(a.modelos, "campplus.onnx"), a.falantes)

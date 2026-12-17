@@ -65,6 +65,8 @@ class TestWorker(unittest.TestCase):
                          ["Vamos embora daqui agora.", "Eu tenho um plano muito bom, Dutch!"])
         self.assertEqual(frases("Sim. Não. Talvez seja melhor esperar a noite."),
                          ["Sim. Não. Talvez seja melhor esperar a noite."])
+        self.assertEqual(frases("Escuta aqui, meu amigo, se você quer sair vivo dessa cidade, fique quieto."),
+                         ["Escuta aqui, meu amigo,", "se você quer sair vivo dessa cidade, fique quieto."])
 
     def test_conf_removedor(self):
         c = conf_removedor("/x/dfn.so", "alsa_output.pci", 0.02)
