@@ -12,7 +12,7 @@ type Estado = {
   instalado: boolean; ligado: boolean; status: string; jogo: string;
   ultima: { personagem: string; voz: string; texto: string } | null;
   config: { velocidade: number; regiao: number; remover_voz: boolean; atraso_ms: number; voz_padrao: string;
-    reconhecer_voz: boolean; limiar_voz: number };
+    reconhecer_voz: boolean; limiar_voz: number; nucleos: number };
   vozes: Voz[]; personagens: Personagem[];
 };
 
@@ -104,6 +104,11 @@ function Painel() {
         <PanelSectionRow>
           <SliderField label="Área da legenda (% de baixo)" value={Math.round(e.config.regiao * 100)} min={10} max={50}
             step={5} showValue onChange={(v) => mudar({ regiao: v / 100 })} />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <SliderField label="Núcleos para a voz" value={e.config.nucleos} min={1} max={8} step={1} showValue
+            description="Mais = voz sai mais rápido; menos = jogo mais liso"
+            onChange={(v) => mudar({ nucleos: v })} />
         </PanelSectionRow>
         <BotaoLog />
       </PanelSection>
