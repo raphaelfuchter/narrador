@@ -229,6 +229,15 @@ class Plugin:
         c["vozes"].setdefault(self.jogo, {})[personagem] = voz
         gravar_config(c)
 
+    async def ler_log(self, linhas=300):
+        """Fim do log do worker, mais recente primeiro (o que importa fica no topo, sem rolar)."""
+        try:
+            with open(LOG, encoding="utf-8", errors="ignore") as f:
+                fim = f.readlines()[-linhas:]
+        except OSError:
+            return f"Ainda não há log em {LOG}."
+        return "".join(reversed(fim)) or "Log vazio."
+
     async def esquecer_vozes(self):
         """Apaga as impressões de voz do jogo atual (e as escolhas feitas para elas)."""
         aprendidos = ler_falantes(self.jogo)

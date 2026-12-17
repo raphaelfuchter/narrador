@@ -1,7 +1,7 @@
 import { callable, definePlugin } from "@decky/api";
 import {
-  ButtonItem, Dropdown, Field, PanelSection, PanelSectionRow, Router, SliderField,
-  staticClasses, ToggleField,
+  ButtonItem, ConfirmModal, Dropdown, Field, PanelSection, PanelSectionRow, Router, showModal,
+  SliderField, staticClasses, ToggleField,
 } from "@decky/ui";
 import { useEffect, useState } from "react";
 import { FaRegCommentDots } from "react-icons/fa";
@@ -24,6 +24,24 @@ const salvar = callable<[mudancas: Record<string, unknown>], void>("salvar");
 const definirVoz = callable<[personagem: string, voz: string], void>("definir_voz");
 const testarVoz = callable<[voz: string], void>("testar_voz");
 const esquecerVozes = callable<[], void>("esquecer_vozes");
+const lerLog = callable<[], string>("ler_log");
+
+async function mostrarLog() {
+  const texto = await lerLog();
+  showModal(
+    <ConfirmModal strTitle="Log do SubVoice (mais recente primeiro)" strOKButtonText="Fechar" bAlertDialog>
+      <pre style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: "11px", maxHeight: "60vh", overflowY: "auto", margin: 0 }}>
+        {texto}
+      </pre>
+    </ConfirmModal>,
+  );
+}
+
+const BotaoLog = () => (
+  <PanelSectionRow>
+    <ButtonItem layout="below" onClick={mostrarLog}>Ver log</ButtonItem>
+  </PanelSectionRow>
+);
 
 function Painel() {
   const [e, setE] = useState<Estado | null>(null);
@@ -45,6 +63,7 @@ function Painel() {
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={() => instalar()}>Instalar componentes (~200 MB)</ButtonItem>
         </PanelSectionRow>
+        <BotaoLog />
       </PanelSection>
     );
 
@@ -86,6 +105,7 @@ function Painel() {
           <SliderField label="Área da legenda (% de baixo)" value={Math.round(e.config.regiao * 100)} min={10} max={50}
             step={5} showValue onChange={(v) => mudar({ regiao: v / 100 })} />
         </PanelSectionRow>
+        <BotaoLog />
       </PanelSection>
 
       <PanelSection title={`Personagens${e.jogo ? ` · ${e.jogo}` : ""}`}>
