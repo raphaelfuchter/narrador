@@ -1,45 +1,244 @@
-# Narrador
+<div align="center">
 
-Plugin do [Decky Loader](https://decky.xyz) (Bazzite / SteamOS, **Modo Jogo**) que lê a legenda
-pt-BR do jogo e fala em voz alta, com **uma voz para cada personagem**. Opcionalmente **tira a
-voz original** do jogo e mantém música e efeitos. Tudo roda na CPU, offline, sem GPU e sem API.
+# 🎙️ Narrador
+
+**Seus jogos com legenda em português, agora falados em português.**
+
+Plugin do [Decky Loader](https://decky.xyz) que lê a legenda do jogo na tela e narra em voz alta,
+com **uma voz diferente para cada personagem**, e que pode **tirar a voz original** do jogo
+mantendo a música e os efeitos.
+
+![Plataforma](https://img.shields.io/badge/plataforma-Bazzite%20%7C%20SteamOS-1a9fff)
+![Decky](https://img.shields.io/badge/Decky%20Loader-plugin-7b42f5)
+![Offline](https://img.shields.io/badge/roda-offline%20na%20CPU-2ea44f)
+![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-yellow)
+![Status](https://img.shields.io/badge/status-experimental-orange)
+
+</div>
+
+---
+
+## ✨ O que ele faz
+
+| | |
+|---|---|
+| 🗣️ **Narra a legenda** | Lê a legenda pt-BR direto da tela e fala em voz alta, em tempo real. |
+| 🎭 **Voz por personagem** | Usa o nome de quem fala na legenda para dar a cada personagem a sua voz. 13 vozes pt-BR (8 masculinas e 5 femininas). |
+| 🔇 **Tira a voz original** | Remove a fala do áudio do jogo e mantém música, tiros, passos e ambiente *(experimental)*. |
+| 📴 **100% offline** | OCR e voz rodam na CPU. Sem GPU, sem internet durante o jogo, sem chave de API, sem custo. |
+| 🎮 **Feito para o Modo Jogo** | Tudo pelo menu **•••**, sem teclado: ligar, trocar vozes, ajustar velocidade. |
+| 🧠 **Tolerante a erro** | Espera a legenda parar de "rolar" antes de falar, não repete falas e reconhece o personagem mesmo se o OCR errar uma letra do nome. |
+
+> **Por que não traduzir?** Muitos jogos já têm legenda em pt-BR e só não têm dublagem.
+> O Narrador aproveita a tradução oficial do jogo: nada de IA na nuvem, nada de atraso de API.
+
+---
+
+## 🧩 Como funciona
+
+```mermaid
+flowchart LR
+    subgraph Tela
+      A[gamescope<br/>PipeWire] --> B[Faixa de baixo<br/>da tela]
+      B --> C[Tesseract OCR<br/>português]
+      C --> D{"Nome: fala"}
+    end
+    D --> E[Voz do<br/>personagem]
+    E --> F[Kokoro TTS<br/>pt-BR]
+    F --> S[(🔊 Alto-falante)]
+
+    subgraph Áudio do jogo
+      G[Jogo] --> H[Saída virtual<br/>Narrador jogo]
+      H --> I[som − fala<br/>DeepFilterNet]
+    end
+    I --> S
+```
+
+1. **Captura** a tela do Modo Jogo pelo stream PipeWire que o gamescope publica (2 quadros por segundo).
+2. **Recorta** a faixa de baixo, onde ficam as legendas, e passa pelo **Tesseract** com o modelo de português.
+3. **Filtra**: só fala quando a legenda aparece igual em duas leituras seguidas, e nunca repete a mesma fala.
+4. **Separa** o nome do falante (`Arthur: Vamos embora.`) e escolhe a voz: a que você escolheu, a do perfil do jogo ou uma automática.
+5. **Gera** a fala com o **Kokoro** (modelo int8, CPU) e toca direto na saída de áudio real.
+6. **Removedor de voz** (opcional): o jogo passa a tocar numa saída virtual do PipeWire. Lá o **DeepFilterNet** detecta a fala, e ela é subtraída do som original. O que sobra (música e efeitos) segue para o alto-falante.
+
+**Tempo de resposta:** cerca de 1,5 a 2 s entre a legenda aparecer e a voz começar (OCR ≈ 0,9 s, voz ≈ 0,3 a 0,6 s numa CPU comum).
+
+---
+
+## 📦 Requisitos
+
+- **Bazzite** ou **SteamOS**, no **Modo Jogo** (sessão gamescope)
+- **[Decky Loader](https://decky.xyz)**
+- **Homebrew**: já vem no Bazzite; é usado para instalar o Tesseract
+- `python3`, `gst-launch-1.0`, PipeWire (`pw-play`, `pw-dump`, `wpctl`): já vêm no Bazzite
+- ~150 MB livres para os modelos
+- **Não precisa de GPU**
+
+---
+
+## 🚀 Instalação
+
+### 1. Decky Loader
+
+No Bazzite:
+
+```sh
+ujust setup-decky
+```
+
+Em outros sistemas, siga as instruções em [decky.xyz](https://decky.xyz).
+
+### 2. Plugin
+
+1. Baixe o **`narrador.zip`** da [última release](../../releases/latest) ou gere você mesmo (veja [Desenvolvimento](#-desenvolvimento)).
+2. No Modo Jogo: **•••** → **Decky** → ⚙️ → ative o **Modo Desenvolvedor**.
+3. Aba **Developer** → **Install Plugin from ZIP** → escolha o `narrador.zip`.
+
+### 3. Componentes
+
+Abra o **Narrador** no menu **•••** e toque em **Instalar componentes**. Isso acontece uma vez só:
+
+| Componente | Para quê | Tamanho |
+|---|---|---|
+| Tesseract (via Homebrew) | ler a legenda | ~30 MB |
+| Modelo de português `por` (tessdata_fast) | OCR em português | 2 MB |
+| venv Python com `kokoro-onnx` | gerar as vozes | ~60 MB |
+| Kokoro v1.0 int8 + vozes | modelo de voz | 115 MB |
+| DeepFilterNet LADSPA | remover a voz original | ~10 MB |
+
+---
+
+## 🎮 Uso
+
+1. **No jogo**, ative:
+   - legendas em **Português (Brasil)**;
+   - o **nome de quem fala** nas legendas, se o jogo tiver essa opção. É isso que permite uma voz por personagem.
+2. Menu **•••** → **Narrador** → ligue **Narrar legendas**.
+3. Pronto. Cada personagem que falar entra na lista **Personagens**, junto com a última fala dele, para você saber quem é.
+
+### Painel
+
+| Opção | O que faz |
+|---|---|
+| **Narrar legendas** | Liga ou desliga. A descrição mostra o status. |
+| **Tirar a voz original** | Ativa o removedor de voz *(experimental)*. |
+| **Ajuste do removedor (ms)** | Alinha o removedor. Se sobrar eco da voz original, mude de 5 em 5 até sumir. |
+| **Velocidade da fala** | 0,7× a 1,5×. Mais rápido ajuda em diálogos corridos. |
+| **Área da legenda** | Quanto da parte de baixo da tela é lida (10% a 50%). |
+| **Sem nome na legenda** | Voz usada quando a legenda não mostra quem fala. |
+| **Personagens** | Escolha a voz de cada um. Ao trocar, toca uma amostra. |
+
+### 🎭 Vozes
+
+As vozes são misturas das vozes pt-BR do Kokoro com timbres de outras vozes do modelo, para dar variedade:
+
+| ID | Voz | | ID | Voz |
+|---|---|---|---|---|
+| M1 | Masculina 1 | | F1 | Feminina 1 |
+| M2 | Masculina 2 | | F2 | Feminina 2 (suave) |
+| M3 | Masculina 3 (grave) | | F3 | Feminina 3 (firme) |
+| M4 | Masculina 4 (madura) | | F4 | Feminina 4 (madura) |
+| M5 | Masculina 5 (rouca) | | F5 | Feminina 5 (jovem) |
+| M6 | Masculina 6 (aguda) | | | |
+| M7 | Masculina 7 (idosa) | | | |
+| M8 | Masculina 8 (firme) | | | |
+
+Quer outra? Adicione uma entrada em [`backend/vozes.json`](backend/vozes.json) misturando as [vozes do Kokoro](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md).
+
+### 📚 Perfis de jogos
+
+Um perfil define as vozes dos personagens principais de um jogo, para já começar com tudo certo.
+Fica em `perfis/<nome-do-jogo>.json`, com o nome **como aparece na Steam**, em minúsculas e com hífens:
+
+```json
+{
+  "Arthur": "M3",
+  "Sadie": "F3"
+}
+```
+
+Perfis incluídos:
+
+- `red-dead-redemption-2.json`: 13 personagens principais. Ative em *Configurações → Exibição → Legendas e Nome do falante*.
+
+Personagens fora do perfil recebem uma voz masculina automática, sempre a mesma para o mesmo nome. A escolha que você faz no painel vale mais que o perfil.
+
+**Contribua com perfis!** Abra um PR com o arquivo do seu jogo.
+
+---
+
+## 🛠️ Solução de problemas
+
+| Sintoma | O que fazer |
+|---|---|
+| Status **"parou (código …)"** | Veja o log em `~/homebrew/logs/Narrador/worker.log`. |
+| Não fala nada | Confirme que está no **Modo Jogo** e que a legenda está dentro da **Área da legenda**. |
+| Lê lixo ou letras erradas | Legendas escuras ou com fundo claro atrapalham. Ative o fundo da legenda no jogo, se houver. |
+| Personagem com voz errada | Troque no painel. Se for um nome lido errado, ele some quando o OCR acertar. |
+| Eco da voz original com o removedor ligado | Mexa no **Ajuste do removedor**. Se o jogo tiver volume de diálogo, zerar lá é melhor ainda. |
+| Ficou sem som do jogo | Desligue o Narrador (ele devolve a saída de áudio) ou escolha a saída de áudio de novo na Steam. |
+| "faltam no sistema: …" | Instale os programas listados (no Bazzite, normalmente já vêm). |
+
+---
+
+## ⚠️ Limitações
+
+- Precisa que o jogo **tenha legenda em pt-BR**. O Narrador não traduz.
+- **Voz por personagem** só funciona em jogos que mostram o nome de quem fala. Nos outros, tudo sai na voz padrão.
+- O **removedor de voz** é experimental: pode deixar resíduos da voz original ou um leve som metálico, e às vezes apaga um pouco de vocal de música.
+- A narração chega **1,5 a 2 s depois** da legenda. Em diálogos muito rápidos, falas atrasadas são puladas para não acumular.
+- Só funciona no **Modo Jogo** por enquanto. O Modo Desktop usa outro tipo de captura de tela.
+- As vozes são sintéticas, não as dos atores originais.
+
+## 🗺️ Próximos passos
+
+- [ ] Identificar o personagem pela voz original, para jogos sem nome na legenda
+- [ ] Mais perfis de jogos
+- [ ] Modo Desktop (captura via portal)
+- [ ] Ajuste automático do removedor
+- [ ] Ler legendas em outras posições da tela (caixas de diálogo de RPG)
+
+---
+
+## 👩‍💻 Desenvolvimento
 
 ```
-tela (gamescope/PipeWire) → faixa de baixo → tesseract (por) → "Nome: fala" → voz do personagem
-→ Kokoro pt-BR → saída de áudio real
-
-som do jogo → saída virtual "Narrador (jogo)" → (som − fala detectada pelo DeepFilterNet) → saída real
+narrador/
+├── src/index.tsx          # painel no menu ••• (React + @decky/ui)
+├── main.py                # backend Decky: instalação, liga/desliga, config
+├── backend/
+│   ├── worker.py          # OCR, vozes, removedor (roda no venv do plugin)
+│   ├── vozes.json         # catálogo de vozes
+│   └── test_worker.py     # testes
+├── perfis/                # vozes por personagem, por jogo
+└── scripts/empacotar.sh   # gera o narrador.zip
 ```
 
-## Instalar
+```sh
+pnpm install
+pnpm build                              # compila o painel em dist/
+pnpm zip                                # build + narrador.zip pronto para o Decky
+cd backend && python3 -m unittest -v    # testes
+```
 
-1. Decky Loader instalado (no Bazzite: `ujust setup-decky`).
-2. Gere o zip (`pnpm install && pnpm zip`) ou baixe o `narrador.zip` da release.
-3. Menu ••• → Decky → engrenagem → ative o **Modo Desenvolvedor** → aba Developer →
-   **Install Plugin from ZIP** → `narrador.zip`.
-4. Abra o Narrador no menu ••• e toque em **Instalar componentes**. Ele instala o tesseract pelo
-   Homebrew, cria um venv com o `kokoro-onnx` e baixa os modelos (~150 MB, uma vez só).
+O worker conversa com o `main.py` por linhas JSON no stdout (`{"tipo": "fala", "personagem": …}`) e relê o `config.json` sozinho, sem precisar reiniciar.
 
-## Usar
+---
 
-- No jogo: legenda em pt-BR e **nome de quem fala** ligado (no RDR2: Exibição → Nome do falante
-  nas legendas). É o nome que define a voz de cada personagem.
-- Ligue **Narrar legendas**. Personagens que aparecerem entram na lista com a última fala, para
-  você reconhecer quem é e trocar a voz (ao trocar, ele toca uma amostra).
-- **Tirar a voz original** (experimental): remove a fala do som do jogo. Se sobrar eco da voz,
-  mexa no **Ajuste do removedor**. Se o jogo tiver controle de volume de diálogo, zerar lá
-  dá resultado melhor.
-- Perfis prontos de vozes por jogo ficam em `perfis/<nome-do-jogo>.json` (nome como aparece na
-  Steam, em minúsculas e com hífens).
+## 🙏 Créditos
 
-## Desenvolvimento
+O Narrador só existe graças a estes projetos:
 
-- Frontend: `src/index.tsx` (React + `@decky/ui`), build com `pnpm build`.
-- Backend Decky: `main.py` (instalação, liga/desliga, config).
-- Narrador: `backend/worker.py` (roda no venv; OCR, vozes, removedor). Testes:
-  `cd backend && python3 -m unittest`.
-- Log do worker: `~/homebrew/logs/Narrador/worker.log`.
+- [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader): plataforma de plugins (GPL-2.0)
+- [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0) e [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) (MIT): síntese de voz
+- [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) e [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) (Apache-2.0): leitura da legenda
+- [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) (MIT/Apache-2.0): detecção de fala para o removedor
+- [PipeWire](https://pipewire.org) e [gamescope](https://github.com/ValveSoftware/gamescope): captura de tela e roteamento de áudio
 
-## Ainda não tem
+Os modelos são baixados dos repositórios oficiais na instalação e não fazem parte deste repositório.
 
-Voz por personagem em jogos que não mostram o nome de quem fala; Modo Desktop.
+## 📄 Licença
+
+[MIT](LICENSE) © Raphael Fuchter
+
+Projeto independente, sem ligação com a Valve, com os desenvolvedores do Decky ou com as empresas dos jogos citados. Nomes de jogos e personagens pertencem aos seus donos.
