@@ -1,6 +1,6 @@
 {
   "name": "subvoice",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Narra as legendas pt-BR dos jogos com vozes por personagem (plugin Decky)",
   "type": "module",
   "license": "MIT",

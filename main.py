@@ -70,8 +70,19 @@ def ler_falantes(jogo):
         return {}
 
 
+PYTHON = "3.12"
+
+
+def venv_certo(venv):
+    try:
+        with open(os.path.join(venv, "pyvenv.cfg"), encoding="utf-8") as f:
+            return re.search(rf"^version(_info)?\s*=\s*{re.escape(PYTHON)}(\.|\s*$)", f.read(), re.M) is not None
+    except OSError:
+        return False
+
+
 def instalado():
-    return os.path.exists(VENV_PY) and achar("tesseract") and all(
+    return venv_certo(os.path.join(DADOS, "venv")) and achar("tesseract") and all(
         os.path.exists(os.path.join(MODELOS, n)) for n in DOWNLOADS)
 
 
@@ -128,16 +139,21 @@ class Plugin:
             faltam = [p for p in PROGRAMAS if not achar(p)]
             if faltam:
                 raise RuntimeError("faltam no sistema: " + ", ".join(faltam))
-            if not achar("tesseract"):
-                if not os.path.exists(BREW):
-                    raise RuntimeError("falta o tesseract e o Homebrew para instalá-lo")
-                self.status = "instalando tesseract (brew)…"
-                await rodar(BREW, "install", "tesseract")
-            if not os.path.exists(VENV_PY):
-                self.status = "criando ambiente Python…"
-                await rodar("/usr/bin/python3", "-m", "venv", os.path.join(DADOS, "venv"))
-            self.status = "instalando kokoro-onnx…"
-            await rodar(VENV_PY, "-m", "pip", "install", "-q", "kokoro-onnx==0.6.1", "sherpa-onnx==2.0.4")
+            for programa in ("tesseract", "uv"):
+                if not achar(programa):
+                    if not os.path.exists(BREW):
+                        raise RuntimeError(f"falta o {programa} e o Homebrew para instalá-lo")
+                    self.status = f"instalando {programa} (brew)…"
+                    await rodar(BREW, "install", programa)
+            venv = os.path.join(DADOS, "venv")
+            if not venv_certo(venv):
+                # Python do sistema pode ser novo demais p/ kokoro/onnxruntime; o uv baixa um 3.12 próprio
+                self.status = "criando ambiente Python 3.12…"
+                shutil.rmtree(venv, ignore_errors=True)
+                await rodar(achar("uv"), "venv", "--python", PYTHON, venv)
+            self.status = "instalando kokoro-onnx e sherpa-onnx…"
+            await rodar(achar("uv"), "pip", "install", "--python", VENV_PY,
+                        "kokoro-onnx==0.6.1", "sherpa-onnx==2.0.4")
             for nome, url in DOWNLOADS.items():
                 destino = os.path.join(MODELOS, nome)
                 if not os.path.exists(destino):
