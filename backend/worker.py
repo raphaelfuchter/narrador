@@ -192,6 +192,15 @@ context.modules = [
 """
 
 
+def streams_de_saida(dump):
+    """Ids dos sons tocando (jogo, Steam…), menos os do próprio SubVoice (voz e filtro)."""
+    for o in dump:
+        props = (o.get("info") or {}).get("props") or {}
+        if props.get("media.class") == "Stream/Output/Audio" and \
+                not str(props.get("node.name", "")).startswith("subvoice"):
+            yield o["id"]
+
+
 class Removedor:
     """Vira a saída padrão para a saída virtual sem voz; devolve a original ao fechar."""
 
@@ -202,15 +211,29 @@ class Removedor:
         self.conf.write(conf_removedor(ladspa, self.saida_real, atraso))
         self.conf.close()
         self.proc = subprocess.Popen(["pipewire", "-c", self.conf.name])
+        self.movidos = set()
         for _ in range(50):
             if (novo := id_do_no("subvoice_jogo")) is not None:
-                subprocess.run(["wpctl", "set-default", str(novo)])
+                subprocess.run(["wpctl", "set-default", str(novo)])  # sons novos já nascem aqui
+                self.mover()
                 return
             time.sleep(0.1)
         self.fechar()
         raise SystemExit("removedor de voz não subiu (falta o DeepFilterNet?)")
 
+    def mover(self):
+        """Sons que já tocavam (o jogo) não seguem a troca da saída padrão: move um por um.
+        Chamado de tempos em tempos para pegar sons que surgirem depois. Devolve quantos movidos."""
+        for i in streams_de_saida(pw_dump()):
+            if i not in self.movidos:
+                subprocess.run(["pw-metadata", str(i), "target.object", "subvoice_jogo"],
+                               capture_output=True)
+                self.movidos.add(i)
+        return len(self.movidos)
+
     def fechar(self):
+        for i in self.movidos:  # devolve cada som para seguir a saída padrão
+            subprocess.run(["pw-metadata", "-d", str(i), "target.object"], capture_output=True)
         if self.id_real is not None:
             subprocess.run(["wpctl", "set-default", str(self.id_real)])
         self.proc.terminate()
@@ -317,7 +340,8 @@ class Voz:
                 self.gerar(frase, voz, velocidade, arquivos[-1].name)
                 if tocando:
                     tocando.wait()
-                tocando = subprocess.Popen(["pw-play", *alvo, arquivos[-1].name])
+                tocando = subprocess.Popen(["pw-play", "-P", "{ node.name = subvoice_voz }", *alvo,
+                                            arquivos[-1].name])
             if tocando:
                 tocando.wait()
             for f in arquivos:
@@ -415,8 +439,16 @@ def main():
             reconhecedor = Reconhecedor(os.path.join(a.modelos, "campplus.onnx"), a.falantes)
             escuta = Escuta("subvoice_jogo" if removedor else saida_padrao(), voz.narrando)
         filtro = Filtro()
-        emitir(tipo="status", texto="narrando" + (" (voz original removida)" if removedor else ""))
+        def status():
+            extra = f" (removendo a voz de {removedor.mover()} som(ns) do jogo)" if removedor else ""
+            emitir(tipo="status", texto="narrando" + extra)
+
+        status()
+        proximo_status = time.monotonic() + 5
         for quadro in quadros_gamescope(4):
+            if time.monotonic() > proximo_status:  # pega sons que o jogo abrir depois
+                status()
+                proximo_status = time.monotonic() + 5
             c = config()
             bruto = ocr(recorte_pgm(quadro, c.get("regiao", 0.25), c.get("limiar", 200)),
                         os.path.join(a.modelos, "tessdata"))

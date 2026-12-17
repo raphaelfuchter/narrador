@@ -1,6 +1,7 @@
 import unittest
 
 from worker import (ALTURA, LARGURA, VOZES, Filtro, conf_removedor, escolher_voz, frases, limpar,
+                    streams_de_saida,
                     recorte_pgm, separar_falante)
 
 
@@ -67,6 +68,13 @@ class TestWorker(unittest.TestCase):
                          ["Sim. Não. Talvez seja melhor esperar a noite."])
         self.assertEqual(frases("Escuta aqui, meu amigo, se você quer sair vivo dessa cidade, fique quieto."),
                          ["Escuta aqui, meu amigo,", "se você quer sair vivo dessa cidade, fique quieto."])
+
+    def test_streams_de_saida(self):
+        no = lambda i, classe, nome: {"id": i, "info": {"props": {"media.class": classe, "node.name": nome}}}
+        dump = [no(1, "Stream/Output/Audio", "RDR2"), no(2, "Stream/Output/Audio", "subvoice_voz"),
+                no(3, "Stream/Output/Audio", "subvoice_jogo_saida"), no(4, "Audio/Sink", "alsa_output"),
+                no(5, "Stream/Input/Audio", "pw-record"), {"id": 6, "type": "Metadata"}]
+        self.assertEqual(list(streams_de_saida(dump)), [1])  # nunca mexe na nossa voz nem no filtro
 
     def test_conf_removedor(self):
         c = conf_removedor("/x/dfn.so", "alsa_output.pci", 0.02)
