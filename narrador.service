@@ -1,7 +1,0 @@
-[Unit]
-Description=Narrador: le a legenda do jogo em voz alta
-
-[Service]
-ExecStart=/usr/bin/distrobox enter narrador -- python3 %h/narrador/narrador.py --voz %h/narrador/vozes/pt_BR-faber-medium.onnx
-Restart=on-failure
-RestartSec=5

@@ -1,0 +1,15 @@
+{
+  "M1": {"nome": "Masculina 1", "mistura": {"pm_alex": 1.0}},
+  "M2": {"nome": "Masculina 2", "mistura": {"pm_santa": 1.0}},
+  "M3": {"nome": "Masculina 3 (grave)", "mistura": {"pm_alex": 0.6, "am_onyx": 0.4}},
+  "M4": {"nome": "Masculina 4 (madura)", "mistura": {"pm_santa": 0.6, "bm_george": 0.4}},
+  "M5": {"nome": "Masculina 5 (rouca)", "mistura": {"pm_alex": 0.6, "am_fenrir": 0.4}},
+  "M6": {"nome": "Masculina 6 (aguda)", "mistura": {"pm_santa": 0.6, "am_puck": 0.4}},
+  "M7": {"nome": "Masculina 7 (idosa)", "mistura": {"pm_alex": 0.5, "bm_lewis": 0.5}},
+  "M8": {"nome": "Masculina 8 (firme)", "mistura": {"pm_santa": 0.5, "am_michael": 0.5}},
+  "F1": {"nome": "Feminina 1", "mistura": {"pf_dora": 1.0}},
+  "F2": {"nome": "Feminina 2 (suave)", "mistura": {"pf_dora": 0.6, "af_bella": 0.4}},
+  "F3": {"nome": "Feminina 3 (firme)", "mistura": {"pf_dora": 0.6, "af_nicole": 0.4}},
+  "F4": {"nome": "Feminina 4 (madura)", "mistura": {"pf_dora": 0.6, "bf_emma": 0.4}},
+  "F5": {"nome": "Feminina 5 (jovem)", "mistura": {"pf_dora": 0.6, "af_sarah": 0.4}}
+}

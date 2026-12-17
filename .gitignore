@@ -1,3 +1,5 @@
-vozes/
+node_modules/
+dist/
+build/
+narrador.zip
 __pycache__/
-*.wav

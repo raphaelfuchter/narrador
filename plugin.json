@@ -1,0 +1,11 @@
+{
+  "name": "Narrador",
+  "author": "raphaelfuchter",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["accessibility", "audio"],
+    "description": "Lê a legenda do jogo em voz alta, com uma voz pt-BR para cada personagem.",
+    "image": ""
+  }
+}
