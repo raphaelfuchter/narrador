@@ -81,6 +81,16 @@ def venv_certo(venv):
         return False
 
 
+def fim_do_log(linhas=4):
+    """Últimas linhas do log do worker, para o erro aparecer direto no painel."""
+    try:
+        with open(LOG, encoding="utf-8", errors="ignore") as f:
+            fim = [l.strip() for l in f.readlines()[-40:] if l.strip()]
+        return " | ".join(fim[-linhas:])[-400:] or LOG
+    except OSError:
+        return LOG
+
+
 def instalado():
     return venv_certo(os.path.join(DADOS, "venv")) and achar("tesseract") and all(
         os.path.exists(os.path.join(MODELOS, n)) for n in DOWNLOADS)
@@ -195,7 +205,7 @@ class Plugin:
                     self.falas.setdefault(self.jogo, {})[e["personagem"]] = e["texto"]
         codigo = await proc.wait()
         if proc is self.proc and codigo not in (0, -15):
-            self.status = f"parou (código {codigo}); veja {LOG}"
+            self.status = f"parou (código {codigo}): {fim_do_log()}"
 
     async def desligar(self):
         if self.ligado():
