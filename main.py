@@ -20,11 +20,10 @@ DOWNLOADS = {
     "voices-v1.0.bin": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
     "tessdata/por.traineddata": "https://github.com/tesseract-ocr/tessdata_fast/raw/main/por.traineddata",
     "campplus.onnx": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
-    "libdeep_filter_ladspa.so": "https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/libdeep_filter_ladspa-0.5.6-x86_64-unknown-linux-gnu.so",
 }
 PADRAO = {"velocidade": 1.0, "regiao": 0.25, "limiar": 200, "remover_voz": False,
-          "atraso_ms": 20, "voz_padrao": "M1", "vozes": {}, "reconhecer_voz": True, "limiar_voz": 0.5, "nucleos": 2}
-REINICIA = {"remover_voz", "atraso_ms", "reconhecer_voz", "nucleos"}  # o resto o worker relê sozinho
+          "voz_centro": 0.0, "abaixar": 0.5, "voz_padrao": "M1", "vozes": {}, "reconhecer_voz": True, "limiar_voz": 0.5, "nucleos": 2}
+REINICIA = {"remover_voz", "reconhecer_voz", "nucleos"}  # o resto o worker relê sozinho
 PROGRAMAS = ["gst-launch-1.0", "pw-play", "pw-dump", "wpctl", "pipewire"]
 
 

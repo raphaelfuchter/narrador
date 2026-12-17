@@ -1,6 +1,6 @@
 import unittest
 
-from worker import (ALTURA, LARGURA, VOZES, Filtro, conf_removedor, escolher_voz, frases, limpar,
+from worker import (ALTURA, LARGURA, VOZES, Filtro, conf_removedor, escolher_voz, frases, ganhos, limpar,
                     streams_de_saida,
                     recorte_pgm, separar_falante)
 
@@ -76,12 +76,22 @@ class TestWorker(unittest.TestCase):
                 no(5, "Stream/Input/Audio", "pw-record"), {"id": 6, "type": "Metadata"}]
         self.assertEqual(list(streams_de_saida(dump)), [1])  # nunca mexe na nossa voz nem no filtro
 
-    def test_conf_removedor(self):
-        c = conf_removedor("/x/dfn.so", "alsa_output.pci", 0.02)
-        self.assertIn('target.object = "alsa_output.pci"', c)  # saída real, senão vira loop
-        self.assertIn('"Gain 2" = -1.0', c)
-        self.assertEqual(c.count("{"), c.count("}"))
+    def test_ganhos(self):
+        g = ganhos(centro=0.0, geral=1.0)
+        self.assertEqual(g["mixL:Gain 2"], 0.0)   # canal central (diálogos) cortado
+        self.assertEqual(g["mixR:Gain 1"], 1.0)   # frente intacta
+        g = ganhos(centro=1.0, geral=0.5)
+        self.assertEqual(g["mixL:Gain 1"], 0.5)   # jogo todo abaixado enquanto narra
+        self.assertEqual(g["mixR:Gain 2"], 0.3535)
 
+    def test_conf_removedor(self):
+        c = conf_removedor("alsa_output.pci", ganhos(0.0, 1.0))
+        self.assertIn('target.object = "alsa_output.pci"', c)  # saída real, senão vira loop
+        self.assertIn("audio.channels = 6 audio.position = [ FL FR FC LFE SL SR ]", c)
+        self.assertIn('"Gain 2" = 0.0', c)
+        self.assertIn("libpipewire-module-protocol-native", c)
+        self.assertEqual(c.count("{"), c.count("}"))
+        self.assertEqual(c.count("["), c.count("]"))
 
 if __name__ == "__main__":
     unittest.main()

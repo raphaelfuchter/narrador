@@ -152,9 +152,23 @@ def id_do_no(nome):
     return None
 
 
-def conf_removedor(ladspa, saida_real, atraso):
-    """Saída virtual 'SubVoice (jogo)': som do jogo menos a fala detectada pelo DeepFilterNet.
-    Grafo mono (o filter-chain duplica por canal): copy → atraso → mixer(+1) e copy → DFN → mixer(-1)."""
+def ganhos(centro, geral):
+    """Ganhos do downmix 5.1 → estéreo. centro = quanto do canal central (diálogos) fica;
+    geral = volume do jogo todo (abaixa enquanto o SubVoice narra)."""
+    g = {}
+    for lado in ("mixL", "mixR"):
+        g |= {f"{lado}:Gain 1": geral, f"{lado}:Gain 2": round(0.707 * centro * geral, 4),
+              f"{lado}:Gain 3": round(0.707 * geral, 4), f"{lado}:Gain 4": round(0.5 * geral, 4)}
+    return g
+
+
+def conf_removedor(saida_real, g):
+    """Saída virtual 5.1 'SubVoice (jogo)'. Jogos põem os diálogos no canal central (FC);
+    o resto (música, efeitos) fica nos outros. Junta em estéreo para a saída real com o
+    central abaixado/cortado: FL/FR + 0,707·FC·centro + 0,707·SL/SR + 0,5·LFE."""
+    def controle(lado):
+        return " ".join(f'"{k.split(":")[1]}" = {v}' for k, v in g.items() if k.startswith(lado))
+
     # pipewire -c roda um processo novo: precisa dos módulos básicos (protocolo, nós), não só o filtro
     return f"""context.spa-libs = {{
   audio.convert.* = audioconvert/libspa-audioconvert
@@ -169,25 +183,28 @@ context.modules = [
   node.description = "SubVoice (jogo)"
   filter.graph = {{
     nodes = [
-      {{ type = builtin name = copia label = copy }}
-      {{ type = builtin name = atraso label = delay config = {{ "max-delay" = 1 }} control = {{ "Delay (s)" = {atraso} }} }}
-      {{ type = ladspa name = fala plugin = "{ladspa}" label = deep_filter_mono control = {{ "Attenuation Limit (dB)" = 100 }} }}
-      {{ type = builtin name = mix label = mixer control = {{ "Gain 1" = 1.0 "Gain 2" = -1.0 }} }}
+      {{ type = builtin name = centro label = copy }}
+      {{ type = builtin name = grave label = copy }}
+      {{ type = builtin name = mixL label = mixer control = {{ {controle("mixL")} }} }}
+      {{ type = builtin name = mixR label = mixer control = {{ {controle("mixR")} }} }}
     ]
     links = [
-      {{ output = "copia:Out" input = "atraso:In" }}
-      {{ output = "copia:Out" input = "fala:Audio In" }}
-      {{ output = "atraso:Out" input = "mix:In 1" }}
-      {{ output = "fala:Audio Out" input = "mix:In 2" }}
+      {{ output = "centro:Out" input = "mixL:In 2" }}
+      {{ output = "centro:Out" input = "mixR:In 2" }}
+      {{ output = "grave:Out" input = "mixL:In 4" }}
+      {{ output = "grave:Out" input = "mixR:In 4" }}
     ]
-    inputs = [ "copia:In" ]
-    outputs = [ "mix:Out" ]
+    inputs = [ "mixL:In 1" "mixR:In 1" "centro:In" "grave:In" "mixL:In 3" "mixR:In 3" ]
+    outputs = [ "mixL:Out" "mixR:Out" ]
   }}
-  audio.rate = 48000
-  audio.channels = 2
-  audio.position = [ FL FR ]
-  capture.props = {{ node.name = "subvoice_jogo" media.class = Audio/Sink }}
-  playback.props = {{ node.name = "subvoice_jogo_saida" node.passive = true target.object = "{saida_real}" }}
+  capture.props = {{
+    node.name = "subvoice_jogo" media.class = Audio/Sink
+    audio.channels = 6 audio.position = [ FL FR FC LFE SL SR ]
+  }}
+  playback.props = {{
+    node.name = "subvoice_jogo_saida" node.passive = true target.object = "{saida_real}"
+    audio.channels = 2 audio.position = [ FL FR ]
+  }}
 }} }} ]
 """
 
@@ -202,13 +219,16 @@ def streams_de_saida(dump):
 
 
 class Removedor:
-    """Vira a saída padrão para a saída virtual sem voz; devolve a original ao fechar."""
+    """Vira a saída padrão para a saída virtual 5.1 sem o canal central; devolve a original ao
+    fechar. Também abaixa o jogo enquanto o SubVoice narra (ajustar)."""
 
-    def __init__(self, ladspa, atraso):
+    def __init__(self, config):
+        self.config, self.falando = config, False
         self.saida_real = saida_padrao()
         self.id_real = id_do_no(self.saida_real)
+        self.aplicado = ganhos(**self._niveis())
         self.conf = tempfile.NamedTemporaryFile("w", suffix=".conf", delete=False)
-        self.conf.write(conf_removedor(ladspa, self.saida_real, atraso))
+        self.conf.write(conf_removedor(self.saida_real, self.aplicado))
         self.conf.close()
         self.proc = subprocess.Popen(["pipewire", "-c", self.conf.name])
         self.movidos = set()
@@ -220,6 +240,22 @@ class Removedor:
             time.sleep(0.1)
         self.fechar()
         raise SystemExit("removedor de voz não subiu (falta o DeepFilterNet?)")
+
+    def _niveis(self):
+        c = self.config()
+        return {"centro": float(c.get("voz_centro", 0.0)),
+                "geral": 1 - float(c.get("abaixar", 0.5)) if self.falando else 1.0}
+
+    def ajustar(self, falando=None):
+        """Aplica na hora (sem reiniciar o filtro) o volume do centro e o 'abaixar ao narrar'."""
+        if falando is not None:
+            self.falando = falando
+        g = ganhos(**self._niveis())
+        if g != self.aplicado and (no := id_do_no("subvoice_jogo")) is not None:
+            params = " ".join(f'"{k}" {v}' for k, v in g.items())
+            subprocess.run(["pw-cli", "set-param", str(no), "Props", f"{{ params = [ {params} ] }}"],
+                           capture_output=True)
+            self.aplicado = g
 
     def mover(self):
         """Sons que já tocavam (o jogo) não seguem a troca da saída padrão: move um por um.
@@ -305,7 +341,8 @@ def frases(texto):
 
 
 class Voz:
-    def __init__(self, modelos, saida, nucleos=THREADS):
+    def __init__(self, modelos, saida, nucleos=THREADS, ao_falar=None):
+        self.ao_falar = ao_falar or (lambda falando: None)  # abaixa/volta o jogo
         import onnxruntime as ort  # pesado: só carrega no processo de verdade
         from kokoro_onnx import Kokoro
         opcoes = ort.SessionOptions()
@@ -333,6 +370,7 @@ class Voz:
             texto, voz, velocidade = self.fila.get()
             inicio = time.monotonic()
             self.tocando.append((inicio, float("inf")))
+            self.ao_falar(True)
             tocando, arquivos = None, []
             # frase a frase: a 1ª começa a tocar logo e a próxima é gerada enquanto ela toca
             for frase in frases(texto):
@@ -347,6 +385,8 @@ class Voz:
             for f in arquivos:
                 f.close()
             self.tocando[-1] = (inicio, time.monotonic() + 0.2)  # folga do buffer de áudio
+            if self.fila.empty():  # vem mais fala na fila? então nem sobe o volume no meio
+                self.ao_falar(False)
             self.fila.task_done()
 
     def narrando(self, t):
@@ -431,16 +471,18 @@ def main():
     removedor = None
     try:
         if c.get("remover_voz"):
-            removedor = Removedor(os.path.join(a.modelos, "libdeep_filter_ladspa.so"),
-                                  c.get("atraso_ms", 20) / 1000)
-        voz = Voz(a.modelos, removedor.saida_real if removedor else None, int(c.get("nucleos", THREADS)))
+            removedor = Removedor(config)
+        voz = Voz(a.modelos, removedor.saida_real if removedor else None, int(c.get("nucleos", THREADS)),
+                  ao_falar=removedor.ajustar if removedor else None)
         escuta = reconhecedor = None
         if c.get("reconhecer_voz", True) and a.falantes:
             reconhecedor = Reconhecedor(os.path.join(a.modelos, "campplus.onnx"), a.falantes)
             escuta = Escuta("subvoice_jogo" if removedor else saida_padrao(), voz.narrando)
         filtro = Filtro()
         def status():
-            extra = f" (removendo a voz de {removedor.mover()} som(ns) do jogo)" if removedor else ""
+            if removedor:
+                removedor.ajustar()  # aplica mudanças do painel
+            extra = f" (filtrando {removedor.mover()} som(ns) do jogo)" if removedor else ""
             emitir(tipo="status", texto="narrando" + extra)
 
         status()

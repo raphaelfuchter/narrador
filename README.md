@@ -50,7 +50,7 @@ flowchart LR
 
     subgraph Áudio do jogo
       G[Jogo] --> H[Saída virtual<br/>SubVoice jogo]
-      H --> I[som − fala<br/>DeepFilterNet]
+      H --> I[5.1 → estéreo<br/>sem canal central]
     end
     I --> S
 ```
@@ -63,7 +63,7 @@ flowchart LR
    - senão, pela **voz original**: guarda os últimos 15 s do áudio do jogo, pega o trecho desde que a legenda surgiu e gera uma impressão de voz (CAM++, via sherpa-onnx). Voz parecida com uma conhecida é o mesmo personagem; voz nova vira "Voz 3", com uma voz pt-BR masculina ou feminina conforme o tom (F0) e a menos usada até então.
    - Quando há nome na legenda, ele também aprende a voz daquele personagem. Assim, nas falas sem nome, ele continua reconhecendo quem é.
 5. **Gera** a fala com o **Kokoro** (modelo int8, CPU) e toca direto na saída de áudio real.
-6. **Removedor de voz** (opcional): o jogo passa a tocar numa saída virtual do PipeWire. Lá o **DeepFilterNet** detecta a fala, e ela é subtraída do som original. O que sobra (música e efeitos) segue para o alto-falante.
+6. **Removedor de voz** (opcional): o jogo passa a tocar numa saída virtual **5.1** do PipeWire. Os jogos colocam os diálogos no **canal central**, e música e efeitos nos outros canais. O SubVoice junta tudo em estéreo para o seu alto-falante **sem o canal central**, e ainda abaixa o jogo enquanto narra, para a dublagem ficar clara.
 
 **Tempo de resposta:** cerca de 1,5 a 2 s entre a legenda aparecer e a voz começar (OCR ≈ 0,9 s, voz ≈ 0,3 a 0,6 s numa CPU comum).
 
@@ -109,7 +109,6 @@ Abra o **SubVoice** no menu **•••** e toque em **Instalar componentes**. I
 | venv Python com `kokoro-onnx` e `sherpa-onnx` | gerar as vozes e reconhecer quem fala | ~80 MB |
 | CAM++ (3D-Speaker) | impressão de voz | 28 MB |
 | Kokoro v1.0 int8 + vozes | modelo de voz | 115 MB |
-| DeepFilterNet LADSPA | remover a voz original | ~10 MB |
 
 ---
 
@@ -126,8 +125,9 @@ Abra o **SubVoice** no menu **•••** e toque em **Instalar componentes**. I
 | Opção | O que faz |
 |---|---|
 | **Narrar legendas** | Liga ou desliga. A descrição mostra o status. |
-| **Tirar a voz original** | Ativa o removedor de voz *(experimental)*. |
-| **Ajuste do removedor (ms)** | Alinha o removedor. Se sobrar eco da voz original, mude de 5 em 5 até sumir. |
+| **Tirar a voz original** | Ativa a saída 5.1 sem o canal central. **Ligue antes de abrir o jogo**, para ele já começar em 5.1. |
+| **Voz original (canal central)** | 0% corta os diálogos. Suba um pouco se algum efeito importante sumir junto. |
+| **Abaixar o jogo ao narrar** | Quanto o som do jogo baixa enquanto a dublagem fala (0 a 90%). |
 | **Velocidade da fala** | 0,7× a 1,5×. Mais rápido ajuda em diálogos corridos. |
 | **Área da legenda** | Quanto da parte de baixo da tela é lida (10% a 50%). |
 | **Reconhecer pela voz** | Identifica o personagem pela voz original quando a legenda não tem nome. |
@@ -185,7 +185,7 @@ Personagens fora do perfil recebem uma voz masculina automática, sempre a mesma
 | Personagem com voz errada | Troque no painel. Se for um nome lido errado, ele some quando o OCR acertar. |
 | Muitas "Voz N" para o mesmo personagem | Desça o **Rigor para separar vozes** e toque em **Esquecer vozes deste jogo**. |
 | Personagens diferentes com a mesma "Voz N" | Suba o **Rigor para separar vozes**. |
-| Eco da voz original com o removedor ligado | Mexa no **Ajuste do removedor**. Se o jogo tiver volume de diálogo, zerar lá é melhor ainda. |
+| A voz original continua com o removedor ligado | O jogo está saindo em estéreo. Feche o jogo, ligue **Tirar a voz original** e abra o jogo de novo. Nas opções de áudio do jogo, escolha saída **5.1/surround** se houver. Enquanto isso, o **Abaixar o jogo ao narrar** ajuda. |
 | Ficou sem som do jogo | Desligue o SubVoice (ele devolve a saída de áudio) ou escolha a saída de áudio de novo na Steam. |
 | "faltam no sistema: …" | Instale os programas listados (no Bazzite, normalmente já vêm). |
 
@@ -195,7 +195,7 @@ Personagens fora do perfil recebem uma voz masculina automática, sempre a mesma
 
 - Precisa que o jogo **tenha legenda em pt-BR**. O SubVoice não traduz.
 - O **reconhecimento pela voz** é estatístico: música alta, gritos ou falas muito curtas (< 1 s) podem confundir. Falas sem voz suficiente saem na voz padrão. Sem nome na legenda, os personagens aparecem como "Voz 1", "Voz 2"…, e você reconhece quem é pela última fala.
-- O **removedor de voz** é experimental: pode deixar resíduos da voz original ou um leve som metálico, e às vezes apaga um pouco de vocal de música.
+- O **removedor de voz** depende de o jogo sair em 5.1 com os diálogos no canal central (a maioria dos jogos grandes faz assim). Em jogos só estéreo, ele não consegue separar a voz; aí só o **Abaixar o jogo ao narrar** ajuda. Efeitos que também estejam no centro baixam junto.
 - A narração chega **1,5 a 2 s depois** da legenda. Em diálogos muito rápidos, falas atrasadas são puladas para não acumular.
 - Só funciona no **Modo Jogo** por enquanto. O Modo Desktop usa outro tipo de captura de tela.
 - As vozes são sintéticas, não as dos atores originais.
@@ -206,7 +206,7 @@ Personagens fora do perfil recebem uma voz masculina automática, sempre a mesma
 - [ ] Renomear "Voz N" pelo painel
 - [ ] Mais perfis de jogos
 - [ ] Modo Desktop (captura via portal)
-- [ ] Ajuste automático do removedor
+- [ ] Separação de voz por IA para jogos só estéreo
 - [ ] Ler legendas em outras posições da tela (caixas de diálogo de RPG)
 
 ---
@@ -245,7 +245,6 @@ O SubVoice só existe graças a estes projetos:
 - [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0) e [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) (MIT): síntese de voz
 - [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) e [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) (Apache-2.0): leitura da legenda
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) e [3D-Speaker CAM++](https://github.com/modelscope/3D-Speaker) (Apache-2.0): reconhecimento de quem fala
-- [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) (MIT/Apache-2.0): detecção de fala para o removedor
 - [PipeWire](https://pipewire.org) e [gamescope](https://github.com/ValveSoftware/gamescope): captura de tela e roteamento de áudio
 
 Os modelos são baixados dos repositórios oficiais na instalação e não fazem parte deste repositório.

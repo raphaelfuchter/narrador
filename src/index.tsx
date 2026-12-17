@@ -11,7 +11,7 @@ type Personagem = { nome: string; fala: string; voz: string };
 type Estado = {
   instalado: boolean; ligado: boolean; status: string; jogo: string;
   ultima: { personagem: string; voz: string; texto: string } | null;
-  config: { velocidade: number; regiao: number; remover_voz: boolean; atraso_ms: number; voz_padrao: string;
+  config: { velocidade: number; regiao: number; remover_voz: boolean; voz_centro: number; abaixar: number; voz_padrao: string;
     reconhecer_voz: boolean; limiar_voz: number; nucleos: number };
   vozes: Voz[]; personagens: Personagem[];
 };
@@ -86,16 +86,25 @@ function Painel() {
         <PanelSectionRow>
           <ToggleField
             label="Tirar a voz original"
-            description="Remove a fala do jogo e mantém música e efeitos (experimental)"
+            description="Corta o canal central do som 5.1, onde ficam os diálogos. Ligue antes de abrir o jogo."
             checked={e.config.remover_voz}
             onChange={(v) => mudar({ remover_voz: v })}
           />
         </PanelSectionRow>
         {e.config.remover_voz && (
-          <PanelSectionRow>
-            <SliderField label="Ajuste do removedor (ms)" value={e.config.atraso_ms} min={0} max={80} step={5}
-              showValue onChange={(v) => mudar({ atraso_ms: v })} />
-          </PanelSectionRow>
+          <>
+            <PanelSectionRow>
+              <SliderField label="Voz original (canal central)" value={Math.round(e.config.voz_centro * 100)}
+                min={0} max={100} step={10} showValue
+                description="0% corta os diálogos; suba se sumir efeito importante"
+                onChange={(v) => mudar({ voz_centro: v / 100 })} />
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <SliderField label="Abaixar o jogo ao narrar (%)" value={Math.round(e.config.abaixar * 100)}
+                min={0} max={90} step={10} showValue
+                onChange={(v) => mudar({ abaixar: v / 100 })} />
+            </PanelSectionRow>
+          </>
         )}
         <PanelSectionRow>
           <SliderField label="Velocidade da fala" value={e.config.velocidade} min={0.7} max={1.5} step={0.05}
