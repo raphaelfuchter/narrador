@@ -1,6 +1,6 @@
 import unittest
 
-from worker import (ALTURA, LARGURA, VOZES, Filtro, conf_removedor, escolher_voz, limpar,
+from worker import (ALTURA, LARGURA, VOZES, Filtro, conf_removedor, escolher_voz, frases, limpar,
                     recorte_pgm, separar_falante)
 
 
@@ -48,10 +48,23 @@ class TestWorker(unittest.TestCase):
         self.assertEqual(escolher_voz("Estranho", conhecidos, "M1")[1], voz)  # sempre a mesma
 
     def test_recorte_pgm(self):
-        pgm = recorte_pgm(bytes([250]) * (LARGURA * ALTURA), 0.25, 200)
-        cab = f"P5 {LARGURA} {ALTURA - int(ALTURA * 0.75)} 255\n".encode()
+        import numpy as np
+        quadro = np.zeros((ALTURA, LARGURA), np.uint8)
+        self.assertIsNone(recorte_pgm(quadro.tobytes(), 0.25, 200))  # sem legenda: nem chama OCR
+        quadro[650:670, 400:700] = 250  # "legenda" clara
+        pgm = recorte_pgm(quadro.tobytes(), 0.25, 200)
+        cab = f"P5 {300 + 16} {20 + 16} 255\n".encode()  # cortado em volta do texto (+8 px)
         self.assertTrue(pgm.startswith(cab))
-        self.assertEqual(set(pgm[len(cab):]), {0})
+        corpo = np.frombuffer(pgm[len(cab):], np.uint8).reshape(36, 316)
+        self.assertEqual(corpo[8:28, 8:308].max(), 0)  # texto claro virou preto
+        self.assertEqual(corpo[0].min(), 255)          # margem branca
+
+    def test_frases(self):
+        self.assertEqual(frases("Oi."), ["Oi."])
+        self.assertEqual(frases("Vamos embora daqui agora. Eu tenho um plano muito bom, Dutch!"),
+                         ["Vamos embora daqui agora.", "Eu tenho um plano muito bom, Dutch!"])
+        self.assertEqual(frases("Sim. Não. Talvez seja melhor esperar a noite."),
+                         ["Sim. Não. Talvez seja melhor esperar a noite."])
 
     def test_conf_removedor(self):
         c = conf_removedor("/x/dfn.so", "alsa_output.pci", 0.02)

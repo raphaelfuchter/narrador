@@ -20,6 +20,7 @@ from collections import deque
 AQUI = os.path.dirname(os.path.abspath(__file__))
 VOZES = json.load(open(os.path.join(AQUI, "vozes.json"), encoding="utf-8"))
 LARGURA, ALTURA = 1280, 720
+THREADS = 2  # núcleos para OCR/voz; o resto fica para o jogo
 FALANTE = re.compile(r"^([A-Za-zÀ-ÿ][\wÀ-ÿ.'-]*(?: [\wÀ-ÿ.'-]+){0,2}):\s*(.+)$")
 
 
@@ -84,8 +85,11 @@ def escolher_voz(nome, conhecidos, padrao):
 # ---------- tela ----------
 
 def ocr(imagem, tessdata):
+    if not imagem:
+        return ""
     r = subprocess.run(["tesseract", "stdin", "stdout", "--tessdata-dir", tessdata,
-                        "-l", "por", "--psm", "6"], input=imagem, capture_output=True)
+                        "-l", "por", "--psm", "6"], input=imagem, capture_output=True,
+                       env={**os.environ, "OMP_THREAD_LIMIT": "1"})
     return r.stdout.decode("utf-8", "ignore")
 
 
@@ -102,13 +106,26 @@ def quadros_gamescope(fps):
     raise SystemExit(f"captura da tela terminou (código {proc.wait()})")
 
 
+MIN_PIXELS_TEXTO = 80  # menos que isso não é legenda: nem chama o OCR (poupa CPU)
+
+
 def recorte_pgm(quadro, regiao, limiar):
-    """Faixa de baixo da tela; legenda clara vira texto preto em fundo branco (melhor p/ OCR)."""
+    """Faixa de baixo da tela; legenda clara vira texto preto em fundo branco (melhor p/ OCR),
+    cortada só em volta do texto (OCR bem mais rápido). None se não há texto."""
+    import numpy as np
     topo = int(ALTURA * (1 - regiao))
-    faixa = quadro[topo * LARGURA:]
+    faixa = np.frombuffer(quadro, np.uint8)[topo * LARGURA:].reshape(-1, LARGURA)
     if limiar:
-        faixa = faixa.translate(bytes(0 if i >= limiar else 255 for i in range(256)))
-    return f"P5 {LARGURA} {ALTURA - topo} 255\n".encode() + faixa
+        faixa = np.where(faixa >= limiar, 0, 255).astype(np.uint8)
+    texto = faixa == 0
+    if texto.sum() < MIN_PIXELS_TEXTO:
+        return None
+    linhas, colunas = np.flatnonzero(texto.any(1)), np.flatnonzero(texto.any(0))
+    m = 8
+    y0, y1 = max(linhas[0] - m, 0), min(linhas[-1] + m + 1, faixa.shape[0])
+    x0, x1 = max(colunas[0] - m, 0), min(colunas[-1] + m + 1, LARGURA)
+    corte = np.ascontiguousarray(faixa[y0:y1, x0:x1])
+    return f"P5 {x1 - x0} {y1 - y0} 255\n".encode() + corte.tobytes()
 
 
 # ---------- áudio ----------
@@ -239,11 +256,28 @@ class Reconhecedor:
         return self.falantes.quem(emb, tom(audio), limiar, nome)
 
 
+def frases(texto):
+    """Quebra em frases (mín. ~25 letras cada, p/ não picotar demais)."""
+    partes, atual = [], ""
+    for p in re.split(r"(?<=[.!?…])\s+", texto.strip()):
+        atual = f"{atual} {p}".strip()
+        if len(atual) >= 25:
+            partes.append(atual)
+            atual = ""
+    if atual:
+        partes.append(atual) if not partes else partes.__setitem__(-1, f"{partes[-1]} {atual}")
+    return partes
+
+
 class Voz:
     def __init__(self, modelos, saida):
-        from kokoro_onnx import Kokoro  # pesado: só carrega no processo de verdade
-        self.k = Kokoro(os.path.join(modelos, "kokoro-v1.0.int8.onnx"),
-                        os.path.join(modelos, "voices-v1.0.bin"))
+        import onnxruntime as ort  # pesado: só carrega no processo de verdade
+        from kokoro_onnx import Kokoro
+        opcoes = ort.SessionOptions()
+        opcoes.intra_op_num_threads, opcoes.inter_op_num_threads = THREADS, 1  # sobra CPU p/ o jogo
+        sessao = ort.InferenceSession(os.path.join(modelos, "kokoro-v1.0.int8.onnx"), opcoes,
+                                      providers=["CPUExecutionProvider"])
+        self.k = Kokoro.from_session(sessao, os.path.join(modelos, "voices-v1.0.bin"))
         self.estilos = {v: sum(self.k.get_voice_style(b) * p for b, p in d["mistura"].items())
                         for v, d in VOZES.items()}
         self.saida = saida  # fala vai direto p/ saída real, não passa pelo removedor
@@ -259,15 +293,24 @@ class Voz:
             w.writeframes((np.clip(amostras, -1, 1) * 32767).astype("<i2").tobytes())
 
     def _falar(self):
+        alvo = ["--target", self.saida] if self.saida else []
         while True:
             texto, voz, velocidade = self.fila.get()
-            with tempfile.NamedTemporaryFile(suffix=".wav") as f:
-                self.gerar(texto, voz, velocidade, f.name)
-                alvo = ["--target", self.saida] if self.saida else []
-                inicio = time.monotonic()
-                self.tocando.append((inicio, float("inf")))
-                subprocess.run(["pw-play", *alvo, f.name])
-                self.tocando[-1] = (inicio, time.monotonic() + 0.2)  # folga do buffer de áudio
+            inicio = time.monotonic()
+            self.tocando.append((inicio, float("inf")))
+            tocando, arquivos = None, []
+            # frase a frase: a 1ª começa a tocar logo e a próxima é gerada enquanto ela toca
+            for frase in frases(texto):
+                arquivos.append(tempfile.NamedTemporaryFile(suffix=".wav"))
+                self.gerar(frase, voz, velocidade, arquivos[-1].name)
+                if tocando:
+                    tocando.wait()
+                tocando = subprocess.Popen(["pw-play", *alvo, arquivos[-1].name])
+            if tocando:
+                tocando.wait()
+            for f in arquivos:
+                f.close()
+            self.tocando[-1] = (inicio, time.monotonic() + 0.2)  # folga do buffer de áudio
             self.fila.task_done()
 
     def narrando(self, t):
@@ -301,17 +344,26 @@ class Config:
         return self.dados
 
 
-FALA_MINIMA = 1.5  # s de voz original para a impressão de voz ser confiável
+TRAVA = threading.Lock()  # impressão de voz: uma por vez (thread de fundo × principal)
+FALA_MINIMA = 1.0  # s de voz original para a impressão de voz ser confiável
 
 
 def reconhecer(reconhecedor, escuta, inicio, nome, voz, conhecidos, limiar):
     """Nome da legenda manda (e ensina a voz dele); sem nome, quem decide é a voz original.
     A escolha do usuário/perfil vale mais que a sugestão automática."""
-    agora = time.monotonic()
-    inicio = inicio if inicio is not None else agora - FALA_MINIMA
-    if (espera := inicio + FALA_MINIMA - agora) > 0:
-        time.sleep(espera)
-    achado = reconhecedor.quem(escuta.trecho(inicio - 0.3, time.monotonic()), limiar, nome)
+    inicio = inicio if inicio is not None else time.monotonic() - FALA_MINIMA
+
+    def identificar():
+        time.sleep(max(inicio + FALA_MINIMA - time.monotonic(), 0))
+        with TRAVA:
+            return reconhecedor.quem(escuta.trecho(inicio - 0.3, time.monotonic()), limiar, nome)
+
+    aprendida = reconhecedor.falantes.p.get(nome, {}).get("voz") if nome else None
+    if nome in conhecidos or aprendida:
+        # já sabemos quem é: fala na hora e só reforça a impressão de voz em segundo plano
+        threading.Thread(target=identificar, daemon=True).start()
+        return nome, conhecidos.get(nome) or aprendida
+    achado = identificar()  # sem nome (ou nome novo): precisa ouvir antes de escolher a voz
     if not achado:
         return nome, voz
     quem, sugerida = achado
@@ -328,6 +380,7 @@ def main():
     ap.add_argument("--testar-voz", help="só fala uma frase com essa voz e sai")
     a = ap.parse_args()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # garante o finally (devolve o áudio)
+    os.nice(10)  # o jogo sempre tem prioridade de CPU sobre o SubVoice
     config = Config(a.config)
     perfil = json.load(open(a.perfil, encoding="utf-8")) if os.path.exists(a.perfil) else {}
 
@@ -350,7 +403,7 @@ def main():
             escuta = Escuta("subvoice_jogo" if removedor else saida_padrao(), voz.narrando)
         filtro = Filtro()
         emitir(tipo="status", texto="narrando" + (" (voz original removida)" if removedor else ""))
-        for quadro in quadros_gamescope(2):
+        for quadro in quadros_gamescope(4):
             c = config()
             bruto = ocr(recorte_pgm(quadro, c.get("regiao", 0.25), c.get("limiar", 200)),
                         os.path.join(a.modelos, "tessdata"))
