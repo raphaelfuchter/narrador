@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🎙️ Narrador
+# 🎙️ SubVoice
 
 **Seus jogos com legenda em português, agora falados em português.**
 
@@ -31,7 +31,7 @@ mantendo a música e os efeitos.
 | 🧠 **Tolerante a erro** | Espera a legenda parar de "rolar" antes de falar, não repete falas e reconhece o personagem mesmo se o OCR errar uma letra do nome. |
 
 > **Por que não traduzir?** Muitos jogos já têm legenda em pt-BR e só não têm dublagem.
-> O Narrador aproveita a tradução oficial do jogo: nada de IA na nuvem, nada de atraso de API.
+> O SubVoice aproveita a tradução oficial do jogo: nada de IA na nuvem, nada de atraso de API.
 
 ---
 
@@ -49,7 +49,7 @@ flowchart LR
     F --> S[(🔊 Alto-falante)]
 
     subgraph Áudio do jogo
-      G[Jogo] --> H[Saída virtual<br/>Narrador jogo]
+      G[Jogo] --> H[Saída virtual<br/>SubVoice jogo]
       H --> I[som − fala<br/>DeepFilterNet]
     end
     I --> S
@@ -94,13 +94,13 @@ Em outros sistemas, siga as instruções em [decky.xyz](https://decky.xyz).
 
 ### 2. Plugin
 
-1. Baixe o **`narrador.zip`** da [última release](../../releases/latest) ou gere você mesmo (veja [Desenvolvimento](#-desenvolvimento)).
+1. Baixe o **`subvoice.zip`** da [última release](../../releases/latest) ou gere você mesmo (veja [Desenvolvimento](#-desenvolvimento)).
 2. No Modo Jogo: **•••** → **Decky** → ⚙️ → ative o **Modo Desenvolvedor**.
-3. Aba **Developer** → **Install Plugin from ZIP** → escolha o `narrador.zip`.
+3. Aba **Developer** → **Install Plugin from ZIP** → escolha o `subvoice.zip`.
 
 ### 3. Componentes
 
-Abra o **Narrador** no menu **•••** e toque em **Instalar componentes**. Isso acontece uma vez só:
+Abra o **SubVoice** no menu **•••** e toque em **Instalar componentes**. Isso acontece uma vez só:
 
 | Componente | Para quê | Tamanho |
 |---|---|---|
@@ -118,7 +118,7 @@ Abra o **Narrador** no menu **•••** e toque em **Instalar componentes**. I
 1. **No jogo**, ative:
    - legendas em **Português (Brasil)**;
    - o **nome de quem fala** nas legendas, se o jogo tiver essa opção. É isso que permite uma voz por personagem.
-2. Menu **•••** → **Narrador** → ligue **Narrar legendas**.
+2. Menu **•••** → **SubVoice** → ligue **Narrar legendas**.
 3. Pronto. Cada personagem que falar entra na lista **Personagens**, junto com a última fala dele, para você saber quem é.
 
 ### Painel
@@ -179,21 +179,21 @@ Personagens fora do perfil recebem uma voz masculina automática, sempre a mesma
 
 | Sintoma | O que fazer |
 |---|---|
-| Status **"parou (código …)"** | Veja o log em `~/homebrew/logs/Narrador/worker.log`. |
+| Status **"parou (código …)"** | Veja o log em `~/homebrew/logs/SubVoice/worker.log`. |
 | Não fala nada | Confirme que está no **Modo Jogo** e que a legenda está dentro da **Área da legenda**. |
 | Lê lixo ou letras erradas | Legendas escuras ou com fundo claro atrapalham. Ative o fundo da legenda no jogo, se houver. |
 | Personagem com voz errada | Troque no painel. Se for um nome lido errado, ele some quando o OCR acertar. |
 | Muitas "Voz N" para o mesmo personagem | Desça o **Rigor para separar vozes** e toque em **Esquecer vozes deste jogo**. |
 | Personagens diferentes com a mesma "Voz N" | Suba o **Rigor para separar vozes**. |
 | Eco da voz original com o removedor ligado | Mexa no **Ajuste do removedor**. Se o jogo tiver volume de diálogo, zerar lá é melhor ainda. |
-| Ficou sem som do jogo | Desligue o Narrador (ele devolve a saída de áudio) ou escolha a saída de áudio de novo na Steam. |
+| Ficou sem som do jogo | Desligue o SubVoice (ele devolve a saída de áudio) ou escolha a saída de áudio de novo na Steam. |
 | "faltam no sistema: …" | Instale os programas listados (no Bazzite, normalmente já vêm). |
 
 ---
 
 ## ⚠️ Limitações
 
-- Precisa que o jogo **tenha legenda em pt-BR**. O Narrador não traduz.
+- Precisa que o jogo **tenha legenda em pt-BR**. O SubVoice não traduz.
 - O **reconhecimento pela voz** é estatístico: música alta, gritos ou falas muito curtas (< 1 s) podem confundir. Falas sem voz suficiente saem na voz padrão. Sem nome na legenda, os personagens aparecem como "Voz 1", "Voz 2"…, e você reconhece quem é pela última fala.
 - O **removedor de voz** é experimental: pode deixar resíduos da voz original ou um leve som metálico, e às vezes apaga um pouco de vocal de música.
 - A narração chega **1,5 a 2 s depois** da legenda. Em diálogos muito rápidos, falas atrasadas são puladas para não acumular.
@@ -214,7 +214,7 @@ Personagens fora do perfil recebem uma voz masculina automática, sempre a mesma
 ## 👩‍💻 Desenvolvimento
 
 ```
-narrador/
+subvoice/
 ├── src/index.tsx          # painel no menu ••• (React + @decky/ui)
 ├── main.py                # backend Decky: instalação, liga/desliga, config
 ├── backend/
@@ -223,13 +223,13 @@ narrador/
 │   ├── vozes.json         # catálogo de vozes
 │   └── test_worker.py     # testes
 ├── perfis/                # vozes por personagem, por jogo
-└── scripts/empacotar.sh   # gera o narrador.zip
+└── scripts/empacotar.sh   # gera o subvoice.zip
 ```
 
 ```sh
 pnpm install
 pnpm build                              # compila o painel em dist/
-pnpm zip                                # build + narrador.zip pronto para o Decky
+pnpm zip                                # build + subvoice.zip pronto para o Decky
 cd backend && python3 -m unittest -v    # testes
 ```
 
@@ -239,7 +239,7 @@ O worker conversa com o `main.py` por linhas JSON no stdout (`{"tipo": "fala", "
 
 ## 🙏 Créditos
 
-O Narrador só existe graças a estes projetos:
+O SubVoice só existe graças a estes projetos:
 
 - [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader): plataforma de plugins (GPL-2.0)
 - [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0) e [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) (MIT): síntese de voz

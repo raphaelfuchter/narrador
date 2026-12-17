@@ -136,8 +136,8 @@ function Painel() {
 }
 
 export default definePlugin(() => ({
-  name: "Narrador",
-  titleView: <div className={staticClasses.Title}>Narrador</div>,
+  name: "SubVoice",
+  titleView: <div className={staticClasses.Title}>SubVoice</div>,
   content: <Painel />,
   icon: <FaRegCommentDots />,
 }));

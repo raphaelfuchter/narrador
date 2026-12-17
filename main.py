@@ -1,4 +1,4 @@
-"""Backend Decky do Narrador: instala componentes, liga/desliga o worker e guarda a config."""
+"""Backend Decky do SubVoice: instala componentes, liga/desliga o worker e guarda a config."""
 import asyncio
 import json
 import os

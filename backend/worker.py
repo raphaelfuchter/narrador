@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Processo do narrador: lê a legenda (OCR), escolhe a voz do personagem e fala em pt-BR.
+"""Processo do SubVoice: lê a legenda (OCR), escolhe a voz do personagem e fala em pt-BR.
 Roda no venv do plugin; conversa com o main.py por linhas JSON no stdout."""
 import argparse
 import difflib
@@ -135,10 +135,10 @@ def id_do_no(nome):
 
 
 def conf_removedor(ladspa, saida_real, atraso):
-    """Saída virtual 'Narrador (jogo)': som do jogo menos a fala detectada pelo DeepFilterNet.
+    """Saída virtual 'SubVoice (jogo)': som do jogo menos a fala detectada pelo DeepFilterNet.
     Grafo mono (o filter-chain duplica por canal): copy → atraso → mixer(+1) e copy → DFN → mixer(-1)."""
     return f"""context.modules = [{{ name = libpipewire-module-filter-chain args = {{
-  node.description = "Narrador (jogo)"
+  node.description = "SubVoice (jogo)"
   filter.graph = {{
     nodes = [
       {{ type = builtin name = copia label = copy }}
@@ -158,8 +158,8 @@ def conf_removedor(ladspa, saida_real, atraso):
   audio.rate = 48000
   audio.channels = 2
   audio.position = [ FL FR ]
-  capture.props = {{ node.name = "narrador_jogo" media.class = Audio/Sink }}
-  playback.props = {{ node.name = "narrador_jogo_saida" node.passive = true target.object = "{saida_real}" }}
+  capture.props = {{ node.name = "subvoice_jogo" media.class = Audio/Sink }}
+  playback.props = {{ node.name = "subvoice_jogo_saida" node.passive = true target.object = "{saida_real}" }}
 }} }} ]
 """
 
@@ -175,7 +175,7 @@ class Removedor:
         self.conf.close()
         self.proc = subprocess.Popen(["pipewire", "-c", self.conf.name])
         for _ in range(50):
-            if (novo := id_do_no("narrador_jogo")) is not None:
+            if (novo := id_do_no("subvoice_jogo")) is not None:
                 subprocess.run(["wpctl", "set-default", str(novo)])
                 return
             time.sleep(0.1)
@@ -347,7 +347,7 @@ def main():
         escuta = reconhecedor = None
         if c.get("reconhecer_voz", True) and a.falantes:
             reconhecedor = Reconhecedor(os.path.join(a.modelos, "campplus.onnx"), a.falantes)
-            escuta = Escuta("narrador_jogo" if removedor else saida_padrao(), voz.narrando)
+            escuta = Escuta("subvoice_jogo" if removedor else saida_padrao(), voz.narrando)
         filtro = Filtro()
         emitir(tipo="status", texto="narrando" + (" (voz original removida)" if removedor else ""))
         for quadro in quadros_gamescope(2):
