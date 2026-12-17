@@ -26,6 +26,17 @@ class TestWorker(unittest.TestCase):
         self.assertIsNone(f.novo("Tenho um plano."))
         self.assertEqual(f.novo("Tenho um plano."), "Tenho um plano.")
 
+    def test_filtro_marca_inicio_da_legenda(self):
+        f = Filtro()
+        f.novo("Vam", 1.0)
+        f.novo("Vamos embora daqui.", 1.5)
+        self.assertEqual(f.novo("Vamos embora daqui.", 2.0), "Vamos embora daqui.")
+        self.assertEqual(f.inicio_falada, 1.0)  # quando a legenda surgiu, não quando estabilizou
+        f.novo("", 3.0)
+        f.novo("Outra fala.", 4.0)
+        self.assertEqual(f.novo("Outra fala.", 4.5), "Outra fala.")
+        self.assertEqual(f.inicio_falada, 4.0)
+
     def test_escolher_voz(self):
         conhecidos = {"Arthur": "M3", "Sadie": "F3"}
         self.assertEqual(escolher_voz("Arlhur", conhecidos, "M1"), ("Arthur", "M3"))  # erro de OCR

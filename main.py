@@ -19,11 +19,12 @@ DOWNLOADS = {
     "kokoro-v1.0.int8.onnx": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx",
     "voices-v1.0.bin": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
     "tessdata/por.traineddata": "https://github.com/tesseract-ocr/tessdata_fast/raw/main/por.traineddata",
+    "campplus.onnx": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
     "libdeep_filter_ladspa.so": "https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/libdeep_filter_ladspa-0.5.6-x86_64-unknown-linux-gnu.so",
 }
 PADRAO = {"velocidade": 1.0, "regiao": 0.25, "limiar": 200, "remover_voz": False,
-          "atraso_ms": 20, "voz_padrao": "M1", "vozes": {}}
-REINICIA = {"remover_voz", "atraso_ms"}  # o resto o worker relê sozinho
+          "atraso_ms": 20, "voz_padrao": "M1", "vozes": {}, "reconhecer_voz": True, "limiar_voz": 0.5}
+REINICIA = {"remover_voz", "atraso_ms", "reconhecer_voz"}  # o resto o worker relê sozinho
 PROGRAMAS = ["gst-launch-1.0", "pw-play", "pw-dump", "wpctl", "pipewire"]
 
 
@@ -58,6 +59,17 @@ def slug(jogo):
     return re.sub(r"[^a-z0-9]+", "-", jogo.casefold()).strip("-")
 
 
+def arquivo_falantes(jogo):
+    return os.path.join(DADOS, "falantes", (slug(jogo) or "sem-jogo") + ".json")
+
+
+def ler_falantes(jogo):
+    try:
+        return json.load(open(arquivo_falantes(jogo), encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 def instalado():
     return os.path.exists(VENV_PY) and achar("tesseract") and all(
         os.path.exists(os.path.join(MODELOS, n)) for n in DOWNLOADS)
@@ -90,14 +102,15 @@ class Plugin:
     async def estado(self):
         c = ler_config()
         perfil = self._perfil(self.jogo)
-        nomes = {**{n: "" for n in perfil}, **self.falas.get(self.jogo, {})}
+        aprendidos = ler_falantes(self.jogo)
+        nomes = {**{n: "" for n in perfil}, **{n: "" for n in aprendidos}, **self.falas.get(self.jogo, {})}
         escolhidas = c["vozes"].get(self.jogo, {})
         vozes = json.load(open(os.path.join(PLUGIN, "backend", "vozes.json"), encoding="utf-8"))
         return {
             "instalado": bool(instalado()), "ligado": self.ligado(), "status": self.status,
             "jogo": self.jogo, "ultima": self.ultima, "config": c,
             "vozes": [{"id": k, "nome": v["nome"]} for k, v in vozes.items()],
-            "personagens": [{"nome": n, "fala": f, "voz": escolhidas.get(n) or perfil.get(n, "")}
+            "personagens": [{"nome": n, "fala": f, "voz": escolhidas.get(n) or perfil.get(n) or aprendidos.get(n, {}).get("voz", "")}
                             for n, f in nomes.items()],
         }
 
@@ -124,7 +137,7 @@ class Plugin:
                 self.status = "criando ambiente Python…"
                 await rodar("/usr/bin/python3", "-m", "venv", os.path.join(DADOS, "venv"))
             self.status = "instalando kokoro-onnx…"
-            await rodar(VENV_PY, "-m", "pip", "install", "-q", "kokoro-onnx==0.6.1")
+            await rodar(VENV_PY, "-m", "pip", "install", "-q", "kokoro-onnx==0.6.1", "sherpa-onnx==2.0.4")
             for nome, url in DOWNLOADS.items():
                 destino = os.path.join(MODELOS, nome)
                 if not os.path.exists(destino):
@@ -143,7 +156,8 @@ class Plugin:
         await self.desligar()
         self.jogo = jogo
         args = ["--modelos", MODELOS, "--config", CONFIG, "--jogo", jogo,
-                "--perfil", os.path.join(PLUGIN, "perfis", slug(jogo) + ".json")]
+                "--perfil", os.path.join(PLUGIN, "perfis", slug(jogo) + ".json"),
+                "--falantes", arquivo_falantes(jogo)]
         log = open(LOG, "a")
         self.proc = await asyncio.create_subprocess_exec(
             VENV_PY, os.path.join(PLUGIN, "backend", "worker.py"), *args,
@@ -188,6 +202,24 @@ class Plugin:
         c = ler_config()
         c["vozes"].setdefault(self.jogo, {})[personagem] = voz
         gravar_config(c)
+
+    async def esquecer_vozes(self):
+        """Apaga as impressões de voz do jogo atual (e as escolhas feitas para elas)."""
+        aprendidos = ler_falantes(self.jogo)
+        c = ler_config()
+        escolhidas = c["vozes"].get(self.jogo, {})
+        for n in aprendidos:
+            escolhidas.pop(n, None)
+        gravar_config(c)
+        self.falas.pop(self.jogo, None)
+        estava = self.ligado()
+        await self.desligar()  # o worker tem as impressões em memória
+        try:
+            os.remove(arquivo_falantes(self.jogo))
+        except OSError:
+            pass
+        if estava:
+            await self.ligar(self.jogo)
 
     async def testar_voz(self, voz):
         p = await asyncio.create_subprocess_exec(

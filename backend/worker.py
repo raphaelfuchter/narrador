@@ -15,6 +15,7 @@ import threading
 import time
 import wave
 import zlib
+from collections import deque
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 VOZES = json.load(open(os.path.join(AQUI, "vozes.json"), encoding="utf-8"))
@@ -49,14 +50,20 @@ class Filtro:
 
     def __init__(self, minimo=0.85):
         self.minimo, self.anterior, self.falada = minimo, "", ""
+        self.inicio = None  # quando a legenda atual surgiu (≈ quando a fala original começou)
+        self.inicio_falada = None
 
-    def novo(self, texto):
+    def novo(self, texto, agora=0.0):
         t = limpar(texto)
+        if not t:
+            self.inicio = None
+        elif self.inicio is None and not parecido(t, self.falada, self.minimo):
+            self.inicio = agora
         estavel = parecido(t, self.anterior, self.minimo)
         self.anterior = t
         if not estavel or parecido(t, self.falada, self.minimo):
             return None
-        self.falada = t
+        self.falada, self.inicio_falada, self.inicio = t, self.inicio, None
         return t
 
 
@@ -182,6 +189,56 @@ class Removedor:
         os.unlink(self.conf.name)
 
 
+class Escuta:
+    """Guarda os últimos 15 s do áudio do jogo (16 kHz mono) para reconhecer quem fala.
+    Com o removedor, ouve só o jogo; sem ele, ouve a saída real e ignora a nossa narração."""
+
+    BLOCO = 3200  # 0,1 s de s16 mono a 16 kHz
+
+    def __init__(self, alvo, narrando):
+        self.narrando, self.blocos = narrando, deque()
+        cmd = ["pw-record", "--target", alvo, "-P", "{ stream.capture.sink = true }",
+               "--rate", "16000", "--channels", "1", "--format", "s16", "-"]
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+        threading.Thread(target=self._ler, daemon=True).start()
+
+    def _ler(self):
+        while len(bloco := self.proc.stdout.read(self.BLOCO)) == self.BLOCO:
+            agora = time.monotonic()
+            self.blocos.append((agora, bloco))
+            while self.blocos and self.blocos[0][0] < agora - 15:
+                self.blocos.popleft()
+
+    def trecho(self, t0, t1):
+        import numpy as np
+        dados = b"".join(b for t, b in list(self.blocos) if t0 < t <= t1 and not self.narrando(t))
+        return np.frombuffer(dados, "<i2").astype(np.float32) / 32768
+
+
+class Reconhecedor:
+    """Impressão de voz (sherpa-onnx CAM++) + Falantes (quem é quem, salvo por jogo)."""
+
+    def __init__(self, modelo, arquivo):
+        import sherpa_onnx
+        from falantes import Falantes
+        self.ext = sherpa_onnx.SpeakerEmbeddingExtractor(
+            sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=modelo, num_threads=2))
+        os.makedirs(os.path.dirname(arquivo), exist_ok=True)
+        self.falantes = Falantes(arquivo, list(VOZES))
+
+    def quem(self, audio, limiar, nome=""):
+        """(nome, voz sugerida) ou None se o trecho não tem voz suficiente."""
+        import numpy as np
+        from falantes import TAXA, tem_voz, tom
+        if not tem_voz(audio):
+            return None
+        s = self.ext.create_stream()
+        s.accept_waveform(TAXA, audio)
+        s.input_finished()
+        emb = np.array(self.ext.compute(s), dtype=np.float32)
+        return self.falantes.quem(emb, tom(audio), limiar, nome)
+
+
 class Voz:
     def __init__(self, modelos, saida):
         from kokoro_onnx import Kokoro  # pesado: só carrega no processo de verdade
@@ -190,6 +247,7 @@ class Voz:
         self.estilos = {v: sum(self.k.get_voice_style(b) * p for b, p in d["mistura"].items())
                         for v, d in VOZES.items()}
         self.saida = saida  # fala vai direto p/ saída real, não passa pelo removedor
+        self.tocando = deque(maxlen=20)  # (início, fim) das narrações, p/ a Escuta ignorar
         self.fila = queue.Queue()
         threading.Thread(target=self._falar, daemon=True).start()
 
@@ -206,8 +264,14 @@ class Voz:
             with tempfile.NamedTemporaryFile(suffix=".wav") as f:
                 self.gerar(texto, voz, velocidade, f.name)
                 alvo = ["--target", self.saida] if self.saida else []
+                inicio = time.monotonic()
+                self.tocando.append((inicio, float("inf")))
                 subprocess.run(["pw-play", *alvo, f.name])
+                self.tocando[-1] = (inicio, time.monotonic() + 0.2)  # folga do buffer de áudio
             self.fila.task_done()
+
+    def narrando(self, t):
+        return any(a <= t <= b for a, b in list(self.tocando))
 
     def falar(self, texto, voz, velocidade):
         while not self.fila.empty():  # diálogo rápido: descarta o atrasado, fala o mais novo
@@ -237,12 +301,30 @@ class Config:
         return self.dados
 
 
+FALA_MINIMA = 1.5  # s de voz original para a impressão de voz ser confiável
+
+
+def reconhecer(reconhecedor, escuta, inicio, nome, voz, conhecidos, limiar):
+    """Nome da legenda manda (e ensina a voz dele); sem nome, quem decide é a voz original.
+    A escolha do usuário/perfil vale mais que a sugestão automática."""
+    agora = time.monotonic()
+    inicio = inicio if inicio is not None else agora - FALA_MINIMA
+    if (espera := inicio + FALA_MINIMA - agora) > 0:
+        time.sleep(espera)
+    achado = reconhecedor.quem(escuta.trecho(inicio - 0.3, time.monotonic()), limiar, nome)
+    if not achado:
+        return nome, voz
+    quem, sugerida = achado
+    return quem, conhecidos.get(quem, sugerida)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--modelos", required=True)
     ap.add_argument("--config", required=True)
     ap.add_argument("--jogo", default="")
     ap.add_argument("--perfil", default="")
+    ap.add_argument("--falantes", default="", help="arquivo das impressões de voz deste jogo")
     ap.add_argument("--testar-voz", help="só fala uma frase com essa voz e sai")
     a = ap.parse_args()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # garante o finally (devolve o áudio)
@@ -262,17 +344,24 @@ def main():
             removedor = Removedor(os.path.join(a.modelos, "libdeep_filter_ladspa.so"),
                                   c.get("atraso_ms", 20) / 1000)
         voz = Voz(a.modelos, removedor.saida_real if removedor else None)
+        escuta = reconhecedor = None
+        if c.get("reconhecer_voz", True) and a.falantes:
+            reconhecedor = Reconhecedor(os.path.join(a.modelos, "campplus.onnx"), a.falantes)
+            escuta = Escuta("narrador_jogo" if removedor else saida_padrao(), voz.narrando)
         filtro = Filtro()
         emitir(tipo="status", texto="narrando" + (" (voz original removida)" if removedor else ""))
         for quadro in quadros_gamescope(2):
             c = config()
             bruto = ocr(recorte_pgm(quadro, c.get("regiao", 0.25), c.get("limiar", 200)),
                         os.path.join(a.modelos, "tessdata"))
-            if not (texto := filtro.novo(bruto)):
+            if not (texto := filtro.novo(bruto, time.monotonic())):
                 continue
             nome, fala = separar_falante(texto)
             conhecidos = {**perfil, **c.get("vozes", {}).get(a.jogo, {})}
             nome, v = escolher_voz(nome, conhecidos, c.get("voz_padrao", "M1"))
+            if reconhecedor:
+                nome, v = reconhecer(reconhecedor, escuta, filtro.inicio_falada, nome, v,
+                                     conhecidos, c.get("limiar_voz", 0.5))
             emitir(tipo="fala", personagem=nome, voz=v, texto=fala)
             voz.falar(fala, v, c.get("velocidade", 1.0))
     finally:

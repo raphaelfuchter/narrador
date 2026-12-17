@@ -1,6 +1,6 @@
 {
   "name": "narrador",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Narra as legendas pt-BR dos jogos com vozes por personagem (plugin Decky)",
   "type": "module",
   "license": "MIT",

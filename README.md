@@ -24,6 +24,7 @@ mantendo a música e os efeitos.
 |---|---|
 | 🗣️ **Narra a legenda** | Lê a legenda pt-BR direto da tela e fala em voz alta, em tempo real. |
 | 🎭 **Voz por personagem** | Usa o nome de quem fala na legenda para dar a cada personagem a sua voz. 13 vozes pt-BR (8 masculinas e 5 femininas). |
+| 👂 **Reconhece pela voz** | Em jogo sem nome na legenda, identifica o personagem pela **voz original** e sempre usa a mesma voz pt-BR para ele, masculina ou feminina conforme o tom. |
 | 🔇 **Tira a voz original** | Remove a fala do áudio do jogo e mantém música, tiros, passos e ambiente *(experimental)*. |
 | 📴 **100% offline** | OCR e voz rodam na CPU. Sem GPU, sem internet durante o jogo, sem chave de API, sem custo. |
 | 🎮 **Feito para o Modo Jogo** | Tudo pelo menu **•••**, sem teclado: ligar, trocar vozes, ajustar velocidade. |
@@ -57,7 +58,10 @@ flowchart LR
 1. **Captura** a tela do Modo Jogo pelo stream PipeWire que o gamescope publica (2 quadros por segundo).
 2. **Recorta** a faixa de baixo, onde ficam as legendas, e passa pelo **Tesseract** com o modelo de português.
 3. **Filtra**: só fala quando a legenda aparece igual em duas leituras seguidas, e nunca repete a mesma fala.
-4. **Separa** o nome do falante (`Arthur: Vamos embora.`) e escolhe a voz: a que você escolheu, a do perfil do jogo ou uma automática.
+4. **Descobre quem fala**:
+   - pelo **nome na legenda** (`Arthur: Vamos embora.`), se o jogo mostrar;
+   - senão, pela **voz original**: guarda os últimos 15 s do áudio do jogo, pega o trecho desde que a legenda surgiu e gera uma impressão de voz (CAM++, via sherpa-onnx). Voz parecida com uma conhecida é o mesmo personagem; voz nova vira "Voz 3", com uma voz pt-BR masculina ou feminina conforme o tom (F0) e a menos usada até então.
+   - Quando há nome na legenda, ele também aprende a voz daquele personagem. Assim, nas falas sem nome, ele continua reconhecendo quem é.
 5. **Gera** a fala com o **Kokoro** (modelo int8, CPU) e toca direto na saída de áudio real.
 6. **Removedor de voz** (opcional): o jogo passa a tocar numa saída virtual do PipeWire. Lá o **DeepFilterNet** detecta a fala, e ela é subtraída do som original. O que sobra (música e efeitos) segue para o alto-falante.
 
@@ -71,7 +75,7 @@ flowchart LR
 - **[Decky Loader](https://decky.xyz)**
 - **Homebrew**: já vem no Bazzite; é usado para instalar o Tesseract
 - `python3`, `gst-launch-1.0`, PipeWire (`pw-play`, `pw-dump`, `wpctl`): já vêm no Bazzite
-- ~150 MB livres para os modelos
+- ~200 MB livres para os modelos
 - **Não precisa de GPU**
 
 ---
@@ -102,7 +106,8 @@ Abra o **Narrador** no menu **•••** e toque em **Instalar componentes**. I
 |---|---|---|
 | Tesseract (via Homebrew) | ler a legenda | ~30 MB |
 | Modelo de português `por` (tessdata_fast) | OCR em português | 2 MB |
-| venv Python com `kokoro-onnx` | gerar as vozes | ~60 MB |
+| venv Python com `kokoro-onnx` e `sherpa-onnx` | gerar as vozes e reconhecer quem fala | ~80 MB |
+| CAM++ (3D-Speaker) | impressão de voz | 28 MB |
 | Kokoro v1.0 int8 + vozes | modelo de voz | 115 MB |
 | DeepFilterNet LADSPA | remover a voz original | ~10 MB |
 
@@ -125,7 +130,10 @@ Abra o **Narrador** no menu **•••** e toque em **Instalar componentes**. I
 | **Ajuste do removedor (ms)** | Alinha o removedor. Se sobrar eco da voz original, mude de 5 em 5 até sumir. |
 | **Velocidade da fala** | 0,7× a 1,5×. Mais rápido ajuda em diálogos corridos. |
 | **Área da legenda** | Quanto da parte de baixo da tela é lida (10% a 50%). |
-| **Sem nome na legenda** | Voz usada quando a legenda não mostra quem fala. |
+| **Reconhecer pela voz** | Identifica o personagem pela voz original quando a legenda não tem nome. |
+| **Rigor para separar vozes** | Suba se ele juntar personagens diferentes; desça se o mesmo personagem virar vários. |
+| **Esquecer vozes deste jogo** | Apaga as "Voz N" aprendidas, para recomeçar do zero. |
+| **Sem nome na legenda** | Voz usada quando não dá para saber quem fala. |
 | **Personagens** | Escolha a voz de cada um. Ao trocar, toca uma amostra. |
 
 ### 🎭 Vozes
@@ -175,6 +183,8 @@ Personagens fora do perfil recebem uma voz masculina automática, sempre a mesma
 | Não fala nada | Confirme que está no **Modo Jogo** e que a legenda está dentro da **Área da legenda**. |
 | Lê lixo ou letras erradas | Legendas escuras ou com fundo claro atrapalham. Ative o fundo da legenda no jogo, se houver. |
 | Personagem com voz errada | Troque no painel. Se for um nome lido errado, ele some quando o OCR acertar. |
+| Muitas "Voz N" para o mesmo personagem | Desça o **Rigor para separar vozes** e toque em **Esquecer vozes deste jogo**. |
+| Personagens diferentes com a mesma "Voz N" | Suba o **Rigor para separar vozes**. |
 | Eco da voz original com o removedor ligado | Mexa no **Ajuste do removedor**. Se o jogo tiver volume de diálogo, zerar lá é melhor ainda. |
 | Ficou sem som do jogo | Desligue o Narrador (ele devolve a saída de áudio) ou escolha a saída de áudio de novo na Steam. |
 | "faltam no sistema: …" | Instale os programas listados (no Bazzite, normalmente já vêm). |
@@ -184,7 +194,7 @@ Personagens fora do perfil recebem uma voz masculina automática, sempre a mesma
 ## ⚠️ Limitações
 
 - Precisa que o jogo **tenha legenda em pt-BR**. O Narrador não traduz.
-- **Voz por personagem** só funciona em jogos que mostram o nome de quem fala. Nos outros, tudo sai na voz padrão.
+- O **reconhecimento pela voz** é estatístico: música alta, gritos ou falas muito curtas (< 1 s) podem confundir. Falas sem voz suficiente saem na voz padrão. Sem nome na legenda, os personagens aparecem como "Voz 1", "Voz 2"…, e você reconhece quem é pela última fala.
 - O **removedor de voz** é experimental: pode deixar resíduos da voz original ou um leve som metálico, e às vezes apaga um pouco de vocal de música.
 - A narração chega **1,5 a 2 s depois** da legenda. Em diálogos muito rápidos, falas atrasadas são puladas para não acumular.
 - Só funciona no **Modo Jogo** por enquanto. O Modo Desktop usa outro tipo de captura de tela.
@@ -192,7 +202,8 @@ Personagens fora do perfil recebem uma voz masculina automática, sempre a mesma
 
 ## 🗺️ Próximos passos
 
-- [ ] Identificar o personagem pela voz original, para jogos sem nome na legenda
+- [x] Identificar o personagem pela voz original, para jogos sem nome na legenda
+- [ ] Renomear "Voz N" pelo painel
 - [ ] Mais perfis de jogos
 - [ ] Modo Desktop (captura via portal)
 - [ ] Ajuste automático do removedor
@@ -208,6 +219,7 @@ narrador/
 ├── main.py                # backend Decky: instalação, liga/desliga, config
 ├── backend/
 │   ├── worker.py          # OCR, vozes, removedor (roda no venv do plugin)
+│   ├── falantes.py        # reconhece quem fala pela voz original
 │   ├── vozes.json         # catálogo de vozes
 │   └── test_worker.py     # testes
 ├── perfis/                # vozes por personagem, por jogo
@@ -232,6 +244,7 @@ O Narrador só existe graças a estes projetos:
 - [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader): plataforma de plugins (GPL-2.0)
 - [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0) e [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) (MIT): síntese de voz
 - [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) e [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) (Apache-2.0): leitura da legenda
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) e [3D-Speaker CAM++](https://github.com/modelscope/3D-Speaker) (Apache-2.0): reconhecimento de quem fala
 - [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) (MIT/Apache-2.0): detecção de fala para o removedor
 - [PipeWire](https://pipewire.org) e [gamescope](https://github.com/ValveSoftware/gamescope): captura de tela e roteamento de áudio
 

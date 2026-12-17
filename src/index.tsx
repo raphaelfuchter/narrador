@@ -11,7 +11,8 @@ type Personagem = { nome: string; fala: string; voz: string };
 type Estado = {
   instalado: boolean; ligado: boolean; status: string; jogo: string;
   ultima: { personagem: string; voz: string; texto: string } | null;
-  config: { velocidade: number; regiao: number; remover_voz: boolean; atraso_ms: number; voz_padrao: string };
+  config: { velocidade: number; regiao: number; remover_voz: boolean; atraso_ms: number; voz_padrao: string;
+    reconhecer_voz: boolean; limiar_voz: number };
   vozes: Voz[]; personagens: Personagem[];
 };
 
@@ -22,6 +23,7 @@ const desligar = callable<[], void>("desligar");
 const salvar = callable<[mudancas: Record<string, unknown>], void>("salvar");
 const definirVoz = callable<[personagem: string, voz: string], void>("definir_voz");
 const testarVoz = callable<[voz: string], void>("testar_voz");
+const esquecerVozes = callable<[], void>("esquecer_vozes");
 
 function Painel() {
   const [e, setE] = useState<Estado | null>(null);
@@ -41,7 +43,7 @@ function Painel() {
       <PanelSection>
         <PanelSectionRow><Field label="Status" description={e.status} /></PanelSectionRow>
         <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => instalar()}>Instalar componentes (~150 MB)</ButtonItem>
+          <ButtonItem layout="below" onClick={() => instalar()}>Instalar componentes (~200 MB)</ButtonItem>
         </PanelSectionRow>
       </PanelSection>
     );
@@ -88,6 +90,21 @@ function Painel() {
 
       <PanelSection title={`Personagens${e.jogo ? ` · ${e.jogo}` : ""}`}>
         <PanelSectionRow>
+          <ToggleField
+            label="Reconhecer pela voz"
+            description="Identifica quem fala pela voz original, mesmo sem nome na legenda"
+            checked={e.config.reconhecer_voz}
+            onChange={(v) => mudar({ reconhecer_voz: v })}
+          />
+        </PanelSectionRow>
+        {e.config.reconhecer_voz && (
+          <PanelSectionRow>
+            <SliderField label="Rigor para separar vozes" value={e.config.limiar_voz} min={0.3} max={0.8} step={0.05}
+              showValue description="Suba se juntar personagens diferentes; desça se o mesmo virar vários"
+              onChange={(v) => mudar({ limiar_voz: v })} />
+          </PanelSectionRow>
+        )}
+        <PanelSectionRow>
           <Field label="Sem nome na legenda" childrenContainerWidth="max">
             <Dropdown rgOptions={opcoes} selectedOption={e.config.voz_padrao}
               onChange={(o) => mudar({ voz_padrao: o.data })} />
@@ -103,7 +120,14 @@ function Painel() {
         ))}
         {!e.personagens.length && (
           <PanelSectionRow>
-            <Field description="Ative o nome de quem fala nas legendas do jogo para cada personagem ter sua voz." />
+            <Field description="Os personagens aparecem aqui conforme falam." />
+          </PanelSectionRow>
+        )}
+        {e.config.reconhecer_voz && e.personagens.some((p) => p.nome.startsWith("Voz ")) && (
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={() => esquecerVozes().then(atualizar)}>
+              Esquecer vozes deste jogo
+            </ButtonItem>
           </PanelSectionRow>
         )}
       </PanelSection>
